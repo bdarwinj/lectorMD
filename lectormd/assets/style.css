@@ -586,7 +586,8 @@ body[data-indice="cerrado"] #_ui_cabecera { width: 100%; }
   /* app.js marca las que no caben en A4 y calcula cuánto reducirlas. */
   .contenido table.apretada { font-size: calc(0.92em * var(--reduccion)); }
   .contenido table.apretada th,
-  .contenido table.apretada td { padding: 0.45em 0.5em; overflow-wrap: anywhere; }
+  .contenido table.apretada td { padding: 0.45em 0.5em; }
+  .contenido table.apretada .partible { overflow-wrap: anywhere; }
 
   .bloque-codigo, .contenido table, .diagrama, .aviso,
   .contenido img { box-shadow: none !important; }

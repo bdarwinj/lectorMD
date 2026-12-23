@@ -311,6 +311,8 @@
       if (enPapel <= ANCHO_A4) return;
       t.style.setProperty("--reduccion", Math.max(0.55, ANCHO_A4 / enPapel).toFixed(3));
       t.classList.add("apretada");
+      // Solo se parten las palabras largas; nunca una cifra o una palabra corta.
+      $$("th, td", t).forEach((c) => c.classList.toggle("partible", /\S{11}/.test(c.textContent)));
     });
   }
 
