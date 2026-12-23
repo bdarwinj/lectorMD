@@ -142,7 +142,8 @@ def test_diagramas(banco):
 
 @pytest.mark.skipif(sys.platform != "linux", reason="usa pdftotext")
 def test_pdf_completo(banco):
-    columnas = [f"columna{i}" for i in range(16)]
+    # La última es corta para que no se parta en dos líneas, sea cual sea la fuente.
+    columnas = [f"columna_larga{i}" for i in range(15)] + ["FIN"]
     fila = "|" + "|".join(columnas) + "|\n"
     banco.abrir("# D\n\n## Progreso\n\n## Índice\n\n" + fila + "|" + "-|" * 16 + "\n" + fila)
     pdf = banco.exportar(".pdf")
@@ -151,8 +152,7 @@ def test_pdf_completo(banco):
     except FileNotFoundError:
         pytest.skip("pdftotext no está instalado")
     assert "Progreso" in texto and "Índice" in texto
-    junto = "".join(texto.split())
-    assert "columna15" in junto or "15" in junto
+    assert texto.count("FIN") == 2
 
 
 def test_ajustes_se_recuerdan(banco):
