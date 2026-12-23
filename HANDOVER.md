@@ -15,7 +15,8 @@ tarea. Vocabulario de estado: `VERIFICADO`, `SIN VERIFICAR`, `DEFECTUOSO`,
 
 ## Defectos y mejoras conocidos
 
-Anotados durante el análisis del 2026-09-29. Ninguno se ha tocado todavía.
+D1–D15: análisis del 2026-09-29. D16–D47: análisis del 2026-12-23, reproducidos
+en Linux sin ventana salvo D44–D47 (por lectura).
 
 | # | Estado | Descripción |
 |---|---|---|
@@ -34,6 +35,38 @@ Anotados durante el análisis del 2026-09-29. Ninguno se ha tocado todavía.
 | D13 | PENDIENTE | La CI no prueba la ventana real: solo exporta en offscreen con `--disable-gpu`. Un fallo de GLX o del plugin xcb pasa sin detectarse. |
 | D14 | PENDIENTE | La glib empaquetada (22.04) choca con módulos GIO del sistema (`libgvfsdbus.so: undefined symbol: g_task_set_static_name`). Hoy solo es un aviso; vigilar. |
 | D15 | PENDIENTE | En este equipo no está instalado `libxcb-cursor0`: las compilaciones locales salen sin él y no abren ventana (`build.sh` solo avisa). También impide `python -m lectormd` en desarrollo. |
+| D16 | DEFECTUOSO | Los encabezados «Progreso», «Índice», «Meta»… chocan con los `id` de la interfaz: se descolocan en pantalla y desaparecen del PDF. |
+| D17 | DEFECTUOSO | Un `.md` con `<meta http-equiv="refresh">` abre el navegador sin que nadie haga clic. |
+| D18 | DEFECTUOSO | Un clic en un enlace a un `.desktop` o `.exe` local se lo pasa al sistema sin confirmar. |
+| D19 | DEFECTUOSO | Se pierde el texto entre dos `---` al principio del documento aunque no sea una cabecera YAML. |
+| D20 | DEFECTUOSO | `$$a$$ y más texto` se traga lo que sigue hasta el próximo `$$`. |
+| D21 | DEFECTUOSO | Las listas de más de 9 niveles pierden los niveles más profundos. |
+| D22 | DEFECTUOSO | La exportación a Word falla entera por caracteres de control, por ```` ``` ```` seguido de espacios o por una URL de imagen mal escrita. |
+| D23 | DEFECTUOSO | Si se abre otro documento durante la exportación a Word, se exporta el nuevo. |
+| D24 | DEFECTUOSO | Las tablas anchas se cortan en el PDF. |
+| D25 | DEFECTUOSO | Una fecha inválida en la cabecera YAML impide abrir el archivo, sin mensaje. |
+| D26 | DEFECTUOSO | Los enlaces internos con tilde (`#introducción`) no funcionan; puede haber `id` repetidos. |
+| D27 | DEFECTUOSO | Los enlaces a `otro.md#sección` se rompen (`#` pasa a `%23`). |
+| D28 | DEFECTUOSO | Título e índice muestran el Markdown sin interpretar (`**X**`). |
+| D29 | DEFECTUOSO | Las tareas con formato se parten en columnas; las subtareas de una tarea hecha salen tachadas. |
+| D30 | DEFECTUOSO | Archivos con BOM, Windows-1252 o UTF-16 se leen mal. |
+| D31 | DEFECTUOSO | Si el archivo se borra y se recrea tarde, sale un error y deja de vigilarse. |
+| D32 | DEFECTUOSO | Cerrar la ventana durante una exportación da un error interno y deja el cursor en espera. |
+| D33 | DEFECTUOSO | En Word, `\vec`, `\bar`, `\underbrace`, `\overbrace` y `aligned` salen como texto plano (concreta D9). |
+| D34 | DEFECTUOSO | En Word se pierden las `<img>`, los enlaces internos no enlazan, sale `&nbsp;` literal y las listas no respetan su número inicial. |
+| D35 | DEFECTUOSO | Esc no cierra la imagen ampliada. |
+| D36 | DEFECTUOSO | La búsqueda cuenta también los textos del índice y de los botones. |
+| D37 | DEFECTUOSO | El menú contextual y los diálogos de Qt salen en inglés. |
+| D38 | DEFECTUOSO | En modo terminal, un archivo sin permiso de lectura tarda 60 s en fallar. |
+| D39 | DEFECTUOSO | Un `src='…'` escrito como código se muestra con la ruta cambiada. |
+| D40 | DEFECTUOSO | Exportar tablas a Word es cuadrático: 600 filas × 5 columnas tardan 122 s. |
+| D41 | PENDIENTE | Desplazarse con 4000 encabezados cuesta 10 ms por evento. |
+| D42 | PENDIENTE | Adivinar el lenguaje de los bloques sin etiqueta es lento y a menudo erróneo. |
+| D43 | PENDIENTE | Mermaid (5,5 MB) se carga siempre, haya o no diagramas. |
+| D44 | DEFECTUOSO | El `.deb` no declara `libstdc++6` ni `libgcc-s1`, que ya no incluye. |
+| D45 | PENDIENTE | Compilación no reproducible: versiones sin fijar, `appimagetool` sin verificar, permisos de escritura en toda la CI. |
+| D46 | PENDIENTE | `TERCEROS.md` no incluye los textos de las licencias. |
+| D47 | DEFECTUOSO | README y `shell.html` dicen que un documento no hace peticiones de red; las imágenes remotas sí las hacen (D5). |
 
 ## Historial
 

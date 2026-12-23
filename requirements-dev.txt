@@ -1,0 +1,3 @@
+# Solo para desarrollo: pruebas automáticas
+-r requirements.txt
+pytest>=8
