@@ -385,6 +385,7 @@ class Ventana(QMainWindow):
         if geometria:
             self.restoreGeometry(geometria)
         self.setMinimumSize(460, 360)
+        self.setAcceptDrops(True)
 
         self.vigilante = QFileSystemWatcher(self)
         self.vigilante.fileChanged.connect(self._archivo_cambio)
@@ -832,7 +833,7 @@ class Ventana(QMainWindow):
             self._js("window.scrollY", lambda y: self._seguir_enlace(ruta, ancla, y))
         elif not ruta.exists():
             self._avisar(f"No existe: {ruta.name}", "error")
-        elif ruta.is_dir() or ruta.suffix.lower() in ABRIR_DIRECTO:
+        elif ruta.is_dir() or ruta.resolve().suffix.lower() in ABRIR_DIRECTO:
             QDesktopServices.openUrl(url)
         else:
             self._avisar(f"Por seguridad, {ruta.name} no se abre directamente: se muestra su carpeta")
@@ -1226,6 +1227,18 @@ class Ventana(QMainWindow):
             "<p style='color:gray'>Construido con Qt (PySide6, LGPLv3), markdown-it-py, "
             "Pygments, python-docx, Mermaid y KaTeX.</p>",
         )
+
+    # El visor gestiona lo que se le suelta encima; esto cubre el resto de la
+    # ventana, incluido el editor.
+    def dragEnterEvent(self, evento):  # noqa: N802
+        if any(u.isLocalFile() for u in evento.mimeData().urls()):
+            evento.acceptProposedAction()
+
+    def dropEvent(self, evento):  # noqa: N802
+        ruta = next((u.toLocalFile() for u in evento.mimeData().urls() if u.isLocalFile()), None)
+        if ruta:
+            evento.acceptProposedAction()
+            self.abrir(Path(ruta))
 
     def closeEvent(self, evento):  # noqa: N802
         if self.ocupado:

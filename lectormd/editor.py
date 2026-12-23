@@ -90,6 +90,7 @@ class Editor(QPlainTextEdit):
         self.setCursorWidth(2)
         # Los archivos soltados los abre la ventana; aquí se pegaría su ruta.
         self.setAcceptDrops(False)
+        self.viewport().setAcceptDrops(False)
         self.resaltador = Resaltador(self.document())
 
     def texto(self) -> str:

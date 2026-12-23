@@ -33,7 +33,8 @@ def decodificar(datos: bytes) -> tuple[str, Formato]:
         except UnicodeDecodeError:
             codificacion = "latin-1"
             texto = datos.decode(codificacion)
-    salto = "\r\n" if "\r\n" in texto else "\n"
+    # Con saltos mezclados manda la mayoría.
+    salto = "\r\n" if texto.count("\r\n") * 2 > texto.count("\n") else "\n"
     return texto.replace("\r\n", "\n").replace("\r", "\n"), Formato(codificacion, salto)
 
 

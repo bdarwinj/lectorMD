@@ -1,10 +1,10 @@
 """El editor integrado."""
 
 import pytest
-from PySide6.QtGui import QTextCursor
+from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+from PySide6.QtGui import QDropEvent, QTextCursor
 from PySide6.QtWidgets import QMessageBox
 from test_ventana import tecla
-from PySide6.QtCore import Qt
 
 from lectormd.editor import Editor
 
@@ -152,3 +152,16 @@ def test_deshacer_deja_de_estar_modificado(banco):
     assert v.isWindowModified()
     v.editor.undo()
     assert not v.isWindowModified() and not v.a_guardar.isEnabled()
+
+
+def test_soltar_un_archivo_sobre_el_editor(banco):
+    banco.abrir("# Uno")
+    (banco.carpeta / "dos.md").write_text("# Dos")
+    v = banco.v
+    v.a_editar.setChecked(True)
+    assert not v.editor.acceptDrops() and not v.editor.viewport().acceptDrops() and v.acceptDrops()
+    datos = QMimeData()
+    datos.setUrls([QUrl.fromLocalFile(str(banco.carpeta / "dos.md"))])
+    v.dropEvent(QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, datos, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier))
+    assert v.editor.texto() == "# Dos"
