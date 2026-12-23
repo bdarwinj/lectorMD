@@ -1,6 +1,6 @@
 # lectorMD
 
-Visor de archivos Markdown para Windows y Linux, con exportación a **PDF** y
+Visor y editor de archivos Markdown para Windows y Linux, con exportación a **PDF** y
 **Word (.docx)**.
 
 El documento se maqueta con HTML y CSS dentro de Qt WebEngine, así que se ve
@@ -10,6 +10,9 @@ igual en los dos sistemas y el PDF es idéntico a lo que ves en pantalla.
 
 - **Maquetado completo**: tipografía cuidada, resaltado de sintaxis, tablas,
   citas, listas de tareas e imágenes. Tema claro/oscuro que sigue al sistema.
+- **Editor integrado**: escribe el Markdown a un lado y mira el resultado al
+  otro, al instante y con el desplazamiento sincronizado. Conserva la
+  codificación y los saltos de línea del archivo.
 - **Índice lateral** generado desde los encabezados, que marca la sección
   donde estás.
 - **Diagramas Mermaid** (` ```mermaid `) y **fórmulas LaTeX** (`$...$`, `$$...$$`).
@@ -17,8 +20,8 @@ igual en los dos sistemas y el PDF es idéntico a lo que ves en pantalla.
 - **Exportar a PDF**: A4, con numeración de páginas; incluye diagramas y fórmulas.
 - **Exportar a Word**: numeración real de listas, código con colores, tablas,
   diagramas como imagen y **fórmulas como ecuaciones nativas editables**.
-- Búsqueda en el documento, zoom, dos tipografías y recarga automática si el
-  archivo cambia en disco.
+- Búsqueda, zoom, dos tipografías, documentos recientes y recarga automática si
+  el archivo cambia en disco. Recuerda tus preferencias.
 - Funciona sin conexión: Mermaid y KaTeX van incluidos.
 
 ## Descargas
@@ -55,6 +58,10 @@ Para exportar, usa el botón **Exportar** de la barra superior.
 | Tecla | Acción |
 |-------|--------|
 | `Ctrl` + `O` | Abrir documento |
+| `Ctrl` + `E` | Editar el documento / volver a solo lectura |
+| `Ctrl` + `S`, `Ctrl` + `Mayús` + `S` | Guardar, guardar como |
+| `Ctrl` + `B` / `I` / `K` | Negrita, cursiva, enlace (en el editor) |
+| `Alt` + `←` | Volver al documento anterior |
 | `Ctrl` + `P` | Exportar a PDF |
 | `Ctrl` + `Mayús` + `E` | Exportar a Word |
 | `Ctrl` + `F`, `F3`, `Mayús` + `F3` | Buscar, siguiente, anterior |
@@ -81,6 +88,13 @@ Requiere Python 3.12.
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m lectormd DEMO.md
+```
+
+Las pruebas automáticas no necesitan pantalla:
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
 ```
 
 En Linux, Qt 6.5+ necesita la biblioteca `libxcb-cursor0`
@@ -130,13 +144,18 @@ lectormd/
   app.py          ventana Qt, barra de herramientas, exportación, modo terminal
   renderer.py     Markdown → HTML (markdown-it-py + Pygments)
   exportar.py     Markdown → Word (python-docx, ecuaciones OMML)
+  editor.py       editor de Markdown con colores
+  archivos.py     leer y guardar respetando la codificación
   iconos.py       iconos de la barra, recoloreados según el tema
   assets/         shell.html, style.css, app.js y Mermaid/KaTeX
 packaging/
   lectormd.spec   receta de PyInstaller (con poda de módulos Qt sin uso)
   linux/          build.sh, .desktop y copyright del .deb
   windows/        build.ps1 e instalador de Inno Setup
+  licencias/      textos de las licencias de terceros
   iconos/         icono en SVG, PNG e ICO (generar_iconos.py los regenera)
+tests/            pruebas automáticas (pytest)
+versiones.txt     versiones exactas para compilar y probar
 .github/workflows/build.yml
 ```
 
@@ -148,8 +167,15 @@ Los colores están al principio de `lectormd/assets/style.css`, en
 
 Un `.md` puede llevar HTML incrustado. El visor aplica una política de
 seguridad de contenido (CSP) que solo permite los scripts propios del
-programa: el HTML de un documento no puede ejecutar JavaScript ni hacer
-peticiones de red. Los enlaces web se abren en tu navegador.
+programa: el HTML de un documento no puede ejecutar JavaScript.
+
+La única petición de red que puede provocar un documento es cargar imágenes
+de internet, lo que revela tu dirección IP a quien las aloja. Se desactiva en
+el menú → «Cargar imágenes de internet», y vale también al exportar.
+
+Los enlaces web se abren en tu navegador solo cuando los pulsas. Los que
+apuntan a programas u otros archivos que podrían ejecutar algo no se abren:
+se muestra su carpeta.
 
 ## Licencia
 

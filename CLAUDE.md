@@ -81,12 +81,14 @@ PYTHON=.venv/bin/python bash packaging/linux/build.sh                 # .deb + A
 ```
 
 - `lectormd/app.py` — ventana Qt, exportación PDF, modo terminal.
+- `lectormd/editor.py` — editor de Markdown; `lectormd/archivos.py` — lectura y guardado con su codificación.
 - `lectormd/renderer.py` — Markdown → HTML (markdown-it-py + Pygments).
 - `lectormd/exportar.py` — Markdown → .docx (python-docx, ecuaciones OMML).
 - `lectormd/assets/` — `shell.html` (con la CSP), `style.css`, `app.js`, Mermaid y KaTeX.
 - `packaging/` — receta de PyInstaller, scripts de Linux y Windows, iconos.
 - `.github/workflows/build.yml` — compila, prueba y publica; ignora los cambios que solo tocan `.md`.
 
-No hay tests automáticos: la única comprobación es la prueba de humo de la CI
-(exportar `DEMO.md`). La versión vive en `lectormd/__init__.py` y debe coincidir
+Pruebas: `.venv/bin/python -m pytest` (dependencias en `requirements-dev.txt`). La
+CI las pasa antes de compilar, y luego exporta `DEMO.md` y abre la ventana real
+con cada paquete de Linux. La versión vive en `lectormd/__init__.py` y debe coincidir
 con la etiqueta `vX.Y.Z`.
