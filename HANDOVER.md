@@ -30,7 +30,7 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 | D9 | PENDIENTE | `mathml2omml==0.0.2` fijada y muy pequeña: si falla, las fórmulas caen a texto plano sin aviso. |
 | D10 | PENDIENTE | `PySide6<6.12`: habrá que probar y subir el tope cuando salga Qt 6.12. |
 | D11 | PENDIENTE | GitHub muestra a `claude` en Contributors. Origen: el primer push (2026-09-23 05:23Z) subió `4e59add` y `e0891d2` con `Co-Authored-By: Claude Opus 5.5`; a los 7 min un force-push los sustituyó por `4631f04` y `492112c`, que están limpios. Los commits viejos siguen en GitHub sin rama, los referencia la ejecución de Actions `35822208398` y la barra lateral de Contributors está en caché. El historial actual (local y remoto) está limpio. 2026-09-29: se sube un commit nuevo para forzar el recálculo; borrar la ejecución `35822208398` queda para el autor (Actions → ejecución → «Delete workflow run»). Si persiste: GitHub Support. |
-| D12 | VERIFICADO | 2.0.1 (.deb y AppImage de la CI) aborta al abrir la ventana en Zorin 18 / Ubuntu 24.04: `Could not initialize GLX`. Causa: la CI (Ubuntu 22.04) empaqueta `libstdc++.so.6` (GLIBCXX 3.4.30) y `libgcc_s.so.1`, más viejas que las que necesita Mesa del sistema (3.4.33). Corregido en `packaging/lectormd.spec` (se excluyen en Linux) y publicado en 2.0.2; falta abrir la 2.0.2 instalada. El modo terminal no falla porque usa offscreen sin GPU: por eso la prueba de humo de la CI no lo detectó. → 2026-12-23: la 2.1.0 instalada con el .deb abre la ventana en Zorin 18 (X11). |
+| D12 | SIN VERIFICAR | 2.0.1 (.deb y AppImage de la CI) aborta al abrir la ventana en Zorin 18 / Ubuntu 24.04: `Could not initialize GLX`. Causa: la CI (Ubuntu 22.04) empaqueta `libstdc++.so.6` (GLIBCXX 3.4.30) y `libgcc_s.so.1`, más viejas que las que necesita Mesa del sistema (3.4.33). Corregido en `packaging/lectormd.spec` (se excluyen en Linux) y publicado en 2.0.2; falta abrir la 2.0.2 instalada. El modo terminal no falla porque usa offscreen sin GPU: por eso la prueba de humo de la CI no lo detectó. → 2026-12-23: la 2.1.0 ya no aborta, pero se abre en blanco (D48). |
 | D13 | VERIFICADO | La CI no prueba la ventana real: solo exporta en offscreen con `--disable-gpu`. Un fallo de GLX o del plugin xcb pasa sin detectarse. → La CI abre la ventana con xvfb; correcto en la ejecución 51344680133. |
 | D14 | PENDIENTE | La glib empaquetada (22.04) choca con módulos GIO del sistema (`libgvfsdbus.so: undefined symbol: g_task_set_static_name`). Hoy solo es un aviso; vigilar. |
 | D15 | PENDIENTE | En este equipo no está instalado `libxcb-cursor0`: las compilaciones locales salen sin él y no abren ventana (`build.sh` solo avisa). También impide `python -m lectormd` en desarrollo. |
@@ -66,6 +66,8 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 | D45 | VERIFICADO | Compilación no reproducible: versiones sin fijar, `appimagetool` sin verificar, permisos de escritura en toda la CI. → versiones.txt, appimagetool 1.9.1 con SHA-256 y permisos mínimos; publicación correcta en la 2.1.0. |
 | D46 | VERIFICADO | `TERCEROS.md` no incluye los textos de las licencias. → Textos en packaging/licencias, incluidos en el .deb. |
 | D47 | VERIFICADO | README y `shell.html` dicen que un documento no hace peticiones de red; las imágenes remotas sí las hacen (D5). → Corregido. |
+| D48 | SIN VERIFICAR | **La 2.1.0 instalada en Zorin 18 abre la ventana con el documento en blanco.** El paquete incluye la `libgbm` de Ubuntu 22.04, que choca con los drivers Mesa del sistema. → Se usan las del sistema. Comprobado en pantalla real quitándolas de una copia de la 2.1.0; falta el paquete que compile la CI. |
+| D49 | SIN VERIFICAR | El documento tardaba 6,7 s en verse en Linux: la `fontconfig` incluida no aprovechaba la caché de fuentes. Mientras tanto se veía una pantalla clara de «ningún documento». → Con la del sistema, 1,4 s, y solo se ve el fondo del tema. Falta el paquete de la CI. |
 
 ## Historial
 
@@ -166,4 +168,19 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 - Desvíos: ninguno.
 - Después: el autor instaló el .deb en este equipo (Zorin 18, X11) sobre la
   2.0.2. `--version` da 2.1.0, exporta PDF y Word, y la ventana sigue abierta a
-  los 12 s sin errores de GLX. Falta que el autor use el editor.
+  los 12 s sin errores de GLX. **Era insuficiente**: no se miró lo que pintaba,
+  y el autor la encontró en blanco (D48).
+
+### 2026-12-23 — Ventana en blanco en la 2.1.0 (D48, D49)
+
+- `packaging/lectormd.spec`: libgbm, libdrm, expat, fontconfig, freetype y GLib
+  pasan a ser las del sistema; `build.sh` las declara en `Depends`.
+- La página queda oculta hasta tener tema y documento (`body.arrancando`).
+- Nuevo `packaging/linux/comprobar_ventana.py`: abre un documento con un bloque
+  de color y lo busca en una captura. Detecta el fallo en la 2.1.0 instalada. La
+  CI lo usa en lugar de mirar solo si la ventana sigue abierta; con xvfb no se
+  usan los drivers reales, así que no sustituye a probar el paquete en un equipo.
+- El dato anterior de «ventana lista en 0,5 s» se midió sin pantalla y desde el
+  código; con el paquete no era cierto.
+- Estado: `SIN VERIFICAR` hasta probar el paquete de la CI en este equipo.
+- Desvíos: ninguno. Pendiente: publicar la 2.1.1, si el autor lo aprueba.
