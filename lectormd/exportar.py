@@ -22,6 +22,7 @@ import io
 import re
 import sys
 import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -35,7 +36,7 @@ from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Emu, Pt, RGBColor
-from pygments.lexers import get_lexer_by_name, guess_lexer
+from pygments.lexers import get_lexer_by_name
 from pygments.styles import get_style_by_name
 from pygments.util import ClassNotFound
 
@@ -67,6 +68,7 @@ AVISOS = {
 # A4 con márgenes de 2,2 cm: ancho útil para imágenes y diagramas.
 MARGEN = Cm(2.2)
 ANCHO_UTIL = Cm(21.0) - 2 * MARGEN
+ALTO_UTIL = Cm(23.5)
 EMU_POR_PX = 9525  # a 96 ppp
 
 # Orden obligatorio de los hijos de <w:pPr> y <w:rPr>: Word rechaza el
@@ -104,6 +106,14 @@ _ORDEN_TCPR = [
 ]
 
 FORMATOS_DOCX = {"png", "jpeg", "gif", "bmp", "tiff", "x-wmf"}
+
+
+# XML no admite caracteres de control (los hay en registros con colores).
+_NO_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _limpiar(texto: str) -> str:
+    return _NO_XML.sub("", texto)
 
 
 # ------------------------------------------------------------ utilidades XML
@@ -241,11 +251,19 @@ def _reparar_omml(raiz) -> None:
             r.getparent().remove(r)
 
 
+# latex2mathml no conoce estos entornos, pero sí los equivalentes con *.
+_ENTORNOS = {"aligned": "align*", "split": "align*", "gathered": "gather*"}
+_ENTORNO = re.compile(r"\\(begin|end)\{(aligned|split|gathered)\}")
+
+
 def _omml(latex: str, bloque: bool):
     """LaTeX → elemento OMML (ecuación nativa de Word), o None si falla."""
+    latex = _ENTORNO.sub(lambda m: f"\\{m[1]}{{{_ENTORNOS[m[2]]}}}", latex)
     try:
         mml = latex2mathml.converter.convert(latex, display="block" if bloque else "inline")
         omml = mathml2omml.convert(mml)
+        # mathml2omml 0.0.2 cierra mal las propiedades de vec, bar y underbrace.
+        omml = re.sub(r'(<m:pos m:val="(?:top|bot)"/>)</m:groupChr>', r"\1</m:groupChrPr>", omml)
     except Exception:  # noqa: BLE001 — cualquier fallo cae al texto plano
         return None
     decl = nsdecls("m", "w")
@@ -254,31 +272,38 @@ def _omml(latex: str, bloque: bool):
             el = parse_xml(f"<m:oMathPara {decl}>{omml}</m:oMathPara>")
         else:
             el = parse_xml(omml.replace("<m:oMath>", f"<m:oMath {decl}>", 1))
+        _reparar_omml(el)
     except Exception:  # noqa: BLE001
         return None
-    _reparar_omml(el)
     return el
 
 
 # ---------------------------------------------------------------- imágenes
-def _cargar_imagen(src: str, carpeta: Path) -> bytes | None:
+def _cargar_imagen(src: str, carpeta: Path, remotas: bool = True) -> bytes | None:
     """Devuelve los bytes de una imagen local o remota, o None."""
     if not src:
         return None
     try:
-        if src.startswith(("http://", "https://")):
+        if src.lower().startswith(("http://", "https://")):
+            if not remotas:
+                return None
             peticion = urllib.request.Request(src, headers={"User-Agent": "lectorMD"})
             with urllib.request.urlopen(peticion, timeout=10) as r:  # noqa: S310 — solo http/https
                 return r.read(25 * 1024 * 1024)
         if src.startswith("data:"):
             _, datos = src.split(",", 1)
             return base64.b64decode(datos)
-        if src.startswith("file://"):
-            ruta = Path(unquote(urlparse(src).path))
+        if src.startswith(("//", "\\\\")):
+            return None  # otro equipo de la red
+        if src.startswith("file:"):
+            url = urlparse(src)
+            if url.netloc not in ("", "localhost"):
+                return None
+            ruta = Path(urllib.request.url2pathname(url.path))
         else:
-            ruta = (carpeta / unquote(src)).resolve()
+            ruta = carpeta / unquote(re.split(r"[?#]", src, maxsplit=1)[0])
         return ruta.read_bytes()
-    except (OSError, ValueError):
+    except Exception:  # noqa: BLE001 — una imagen rota no debe parar la exportación
         return None
 
 
@@ -308,12 +333,71 @@ def _normalizar_imagen(datos: bytes) -> tuple[bytes, int] | None:
         return None
 
 
+# ------------------------------------------------------------ HTML incrustado
+class _LectorHtml(HTMLParser):
+    """Reduce un bloque HTML a párrafos de texto con formato e imágenes."""
+
+    FORMATO = {"b": "b", "strong": "b", "i": "i", "em": "i", "s": "s", "del": "s",
+               "sup": "sup", "sub": "sub", "code": "mono", "kbd": "mono"}
+    BLOQUE = {"p", "div", "li", "tr", "table", "ul", "ol", "summary", "details", "center", "section",
+              "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "figure", "figcaption", "hr"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parrafos: list[list[tuple]] = [[]]
+        self.fmt: dict = {}
+        self.oculto = 0
+
+    def _nuevo(self) -> None:
+        if self.parrafos[-1]:
+            self.parrafos.append([])
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("style", "script"):
+            self.oculto += 1
+        elif tag == "img":
+            a = dict(attrs)
+            self.parrafos[-1].append(("img", a))
+        elif tag == "br":
+            self.parrafos[-1].append(("br", None))
+        elif tag in self.FORMATO:
+            self.fmt[self.FORMATO[tag]] = True
+        elif tag in self.BLOQUE:
+            self._nuevo()
+        elif tag in ("td", "th") and self.parrafos[-1]:
+            self.parrafos[-1].append(("texto", "\t", {}))
+
+    def handle_endtag(self, tag):
+        if tag in ("style", "script"):
+            self.oculto = max(0, self.oculto - 1)
+        elif tag in self.FORMATO:
+            self.fmt[self.FORMATO[tag]] = False
+        elif tag in self.BLOQUE:
+            self._nuevo()
+
+    def handle_data(self, data):
+        texto = re.sub(r"[ \t\r\n]+", " ", data)
+        if self.oculto or not texto or (texto == " " and not self.parrafos[-1]):
+            return
+        self.parrafos[-1].append(("texto", texto, dict(self.fmt)))
+
+
+def _ancho_html(attrs: dict) -> int | None:
+    """Ancho en píxeles pedido con width="120" (los porcentajes se ignoran)."""
+    m = re.fullmatch(r"\s*(\d{1,5})(?:px)?\s*", attrs.get("width") or "")
+    return int(m.group(1)) or None if m else None
+
+
 # --------------------------------------------------------------- exportador
 class ExportadorWord:
     """Construye un .docx a partir de un documento ya analizado."""
 
     def __init__(self, analisis: renderer.Analisis, carpeta: Path,
-                 diagramas: list[dict | None] | None = None):
+                 diagramas: list[dict | None] | None = None, remotas: bool = True):
+        self.remotas = remotas
+        self.imagenes: dict[str, tuple[bytes, int] | None] = {}   # ya descargadas
+        # Word limita los nombres de marcador a 40 caracteres: se numeran.
+        self.marcadores = {ident: f"_seccion_{n}" for n, ident in enumerate(analisis.ids, 1)}
         self.a = analisis
         self.carpeta = carpeta
         self.diagramas = list(diagramas or [])
@@ -424,8 +508,8 @@ class ExportadorWord:
         base = "List Bullet" if tipo == "bullet" else "List Number"
         return base if nivel == 0 else f"{base} {min(nivel, 2) + 1}"
 
-    def _numeracion_nueva(self, estilo: str) -> int | None:
-        """Crea una numeración que empieza en 1 para una lista ordenada.
+    def _numeracion_nueva(self, estilo: str, inicio: int = 1) -> int | None:
+        """Crea una numeración propia, que empieza en `inicio`, para una lista ordenada.
 
         Sin esto Word continúa la cuenta de la lista anterior (1, 2, 3… 4, 5).
         """
@@ -434,7 +518,7 @@ class ExportadorWord:
             numeracion = self.doc.part.numbering_part.numbering_definitions._numbering
             abstracta = numeracion.num_having_numId(numpr.numId.val).abstractNumId.val
             num = numeracion.add_num(abstracta)
-            num.add_lvlOverride(ilvl=0).add_startOverride(1)
+            num.add_lvlOverride(ilvl=0).add_startOverride(inicio)
             return num.numId
         except (AttributeError, KeyError):
             return None
@@ -478,7 +562,7 @@ class ExportadorWord:
 
     # ----------------------------------------------------------- en línea
     def _run(self, p, destino, texto: str, fmt: dict):
-        r = p.add_run(texto)
+        r = p.add_run(_limpiar(texto))
         if fmt.get("b"):
             r.bold = True
         if fmt.get("i") or getattr(p, "_cita", False):
@@ -503,11 +587,29 @@ class ExportadorWord:
         return r
 
     def _hipervinculo(self, p, url: str):
-        r_id = p.part.relate_to(url, RT.HYPERLINK, is_external=True)
+        """Enlace web, a otro archivo o a una sección; None si no es válido."""
         h = OxmlElement("w:hyperlink")
-        h.set(qn("r:id"), r_id)
+        if url.startswith("#"):
+            marcador = self.marcadores.get(unquote(url[1:]))
+            if not marcador:
+                return None
+            h.set(qn("w:anchor"), marcador)
+        elif re.match(r"(?:https?:|mailto:)", url, re.IGNORECASE) or not re.match(r"[a-z][a-z0-9+.-]*:|//|$", url,
+                                                                                 re.IGNORECASE):
+            h.set(qn("r:id"), p.part.relate_to(_limpiar(url), RT.HYPERLINK, is_external=True))
+        else:
+            return None
         p._p.append(h)
         return h
+
+    def _marcar(self, p, ident: str) -> None:
+        """Pone en el párrafo el marcador al que apuntan los enlaces internos."""
+        nombre = self.marcadores.get(ident)
+        if not nombre:
+            return
+        numero = nombre.rsplit("_", 1)[1]
+        p._p.append(_elemento("w:bookmarkStart", id=numero, name=nombre))
+        p._p.append(_elemento("w:bookmarkEnd", id=numero))
 
     def _en_linea(self, p, hijos) -> None:
         fmt: dict = {}
@@ -533,9 +635,8 @@ class ExportadorWord:
                 self._run(p, destino, h.content, {**fmt, "mono": True})
             elif t == "link_open":
                 url = h.attrGet("href") or ""
-                if url.startswith(("http://", "https://", "mailto:")):
-                    destino = self._hipervinculo(p, url)
-                fmt["enlace"] = True
+                destino = self._hipervinculo(p, url)
+                fmt["enlace"] = destino is not None
             elif t == "link_close":
                 destino = None
                 fmt["enlace"] = False
@@ -551,6 +652,13 @@ class ExportadorWord:
         if etiqueta.startswith("<input") and "checkbox" in etiqueta:
             marca = "☑ " if "checked" in etiqueta else "☐ "
             self._run(p, destino, marca, {"color": ACENTO if "checked" in etiqueta else SUAVE})
+        elif etiqueta.startswith("<img"):
+            lector = _LectorHtml()
+            lector.feed(html)
+            for parte in lector.parrafos[0]:
+                if parte[0] == "img":
+                    self._imagen(p, parte[1].get("src") or "", parte[1].get("alt") or "", False,
+                                 _ancho_html(parte[1]))
         elif re.match(r"<br\s*/?>", etiqueta):
             self._run(p, destino, "", fmt).add_break()
         elif etiqueta in ("<sup>", "</sup>"):
@@ -572,32 +680,35 @@ class ExportadorWord:
             return
         (destino if destino is not None else p._p).append(el)
 
-    def _imagen(self, p, src: str, alt: str, sola: bool) -> None:
-        datos = _cargar_imagen(src, self.carpeta)
-        norm = _normalizar_imagen(datos) if datos else None
+    def _imagen(self, p, src: str, alt: str, sola: bool, ancho_px: int | None = None) -> None:
+        if src not in self.imagenes:
+            datos = _cargar_imagen(src, self.carpeta, self.remotas)
+            self.imagenes[src] = _normalizar_imagen(datos) if datos else None
+        norm = self.imagenes[src]
         if not norm:
             self._run(p, None, f"[imagen: {alt or src}]", {"i": True, "color": SUAVE})
             return
-        blob, ancho_px = norm
-        ancho = min(Emu(ancho_px * EMU_POR_PX), ANCHO_UTIL)
-        p.add_run().add_picture(io.BytesIO(blob), width=ancho)
+        blob, ancho_real = norm
+        run = p.add_run()
+        try:
+            foto = run.add_picture(io.BytesIO(blob), width=Emu((ancho_px or ancho_real or 1) * EMU_POR_PX))
+        except Exception:  # noqa: BLE001 — imagen dañada
+            self._run(p, None, f"[imagen: {alt or src}]", {"i": True, "color": SUAVE})
+            return
+        # Nunca más grande que la página, ni a lo ancho ni a lo alto.
+        escala = min(1, ANCHO_UTIL / foto.width, ALTO_UTIL / foto.height)
+        foto.width, foto.height = Emu(int(foto.width * escala)), Emu(int(foto.height * escala))
         if sola:
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
     # ------------------------------------------------------------ bloques
     def _codigo(self, codigo: str, lenguaje: str) -> None:
-        codigo = codigo.rstrip("\n").expandtabs(4)
-        lexer = None
-        if lenguaje:
-            try:
-                lexer = get_lexer_by_name(lenguaje)
-            except ClassNotFound:
-                lexer = None
-        if lexer is None and len(codigo) > 40:
-            try:
-                lexer = guess_lexer(codigo)
-            except ClassNotFound:
-                lexer = None
+        codigo = _limpiar(codigo.rstrip("\n").expandtabs(4))
+        try:
+            # Sin etiqueta no se adivina el lenguaje, igual que en el visor.
+            lexer = get_lexer_by_name(lenguaje, stripnl=False) if lenguaje else None
+        except ClassNotFound:
+            lexer = None
 
         celda = self._caja(FONDO_CODIGO, {lado: (BORDE, 4) for lado in ("top", "left", "bottom", "right")})
         p = celda.paragraphs[0]
@@ -640,19 +751,36 @@ class ExportadorWord:
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         if info and info.get("png"):
             blob = base64.b64decode(info["png"].split(",", 1)[1])
-            ancho = min(Emu(int(info.get("ancho", 600)) * EMU_POR_PX), ANCHO_UTIL)
-            p.add_run().add_picture(io.BytesIO(blob), width=ancho)
+            foto = p.add_run().add_picture(io.BytesIO(blob), width=Emu(int(info.get("ancho", 600)) * EMU_POR_PX))
+            escala = min(1, ANCHO_UTIL / foto.width, ALTO_UTIL / foto.height)
+            foto.width, foto.height = Emu(int(foto.width * escala)), Emu(int(foto.height * escala))
         else:
             # Sin imagen (tipo de diagrama no exportable): se deja el código.
             p._p.getparent().remove(p._p)
             self._codigo(fuente, "text")
+
+    def _html_bloque(self, html: str) -> None:
+        lector = _LectorHtml()
+        lector.feed(html)
+        lector.close()
+        for partes in lector.parrafos:
+            if not any(x[0] == "img" or (x[0] == "texto" and x[1].strip()) for x in partes):
+                continue
+            p = self._parrafo()
+            for x in partes:
+                if x[0] == "img":
+                    self._imagen(p, x[1].get("src") or "", x[1].get("alt") or "", False, _ancho_html(x[1]))
+                elif x[0] == "br":
+                    p.add_run().add_break()
+                else:
+                    self._run(p, None, x[1], x[2])
 
     def _formula_bloque(self, latex: str) -> None:
         p = self._agregar_parrafo()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         el = _omml(latex, bloque=True)
         if el is None:
-            r = p.add_run(latex)
+            r = p.add_run(_limpiar(latex))
             r.font.name = "Cambria Math"
             r.italic = True
         else:
@@ -697,9 +825,10 @@ class ExportadorWord:
 
         alinear = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER,
                    "right": WD_ALIGN_PARAGRAPH.RIGHT}
-        for f, fila in enumerate(filas):
-            for c in range(columnas):
-                celda = tabla.cell(f, c)
+        # row.cells y no tabla.cell(f, c): esta última recorre la tabla entera
+        # en cada llamada y hace que las tablas largas tarden minutos.
+        for fila, fila_word in zip(filas, tabla.rows, strict=True):
+            for c, celda in enumerate(fila_word.cells):
                 p = celda.paragraphs[0]
                 p.paragraph_format.space_after = Pt(0)
                 if c >= len(fila):
@@ -749,7 +878,8 @@ class ExportadorWord:
     def construir(self) -> Document:
         a = self.a
         if a.titulo:
-            self._agregar_parrafo(a.titulo, style="Title")
+            p = self._agregar_parrafo(_limpiar(a.titulo), style="Title")
+            self._marcar(p, a.id_titulo)
             datos = [str(a.meta[k]) for k in ("autor", "author", "fecha", "date") if a.meta.get(k)]
             if datos:
                 p = self._agregar_parrafo()
@@ -757,8 +887,9 @@ class ExportadorWord:
                 p.paragraph_format.space_after = Pt(18)
 
         props = self.doc.core_properties
-        props.title = a.titulo or ""
-        props.author = str(a.meta.get("autor") or a.meta.get("author") or "")
+        # Word no admite más de 255 caracteres en estas propiedades.
+        props.title = _limpiar(a.titulo)[:255]
+        props.author = _limpiar(a.meta.get("autor") or a.meta.get("author") or "")[:255]
         props.comments = "Exportado con lectorMD"
 
         tokens = a.tokens
@@ -770,6 +901,7 @@ class ExportadorWord:
             if tipo == "heading_open":
                 nivel = int(t.tag[1])
                 p = self._agregar_parrafo(style=f"Heading {nivel}")
+                self._marcar(p, str(t.attrGet("id") or ""))
                 self._en_linea(p, tokens[i + 1].children or [])
                 i += 3
                 continue
@@ -788,7 +920,8 @@ class ExportadorWord:
                     "num_id": None,
                 }
                 if lista["tipo"] == "ordered":
-                    lista["num_id"] = self._numeracion_nueva(self._estilo_lista("ordered", len(self.listas)))
+                    lista["num_id"] = self._numeracion_nueva(
+                        self._estilo_lista("ordered", len(self.listas)), int(t.attrGet("start") or 1))
                 self.listas.append(lista)
             elif tipo in ("bullet_list_close", "ordered_list_close"):
                 self.listas.pop()
@@ -805,7 +938,7 @@ class ExportadorWord:
                     self.contenedores.pop()
                     self._separador()
             elif tipo in ("fence", "code_block"):
-                lenguaje = (t.info or "").strip().split()[0] if t.info else ""
+                lenguaje = renderer.lenguaje_de(t.info)
                 if lenguaje.lower() == "mermaid":
                     self._diagrama(t.content)
                 else:
@@ -818,17 +951,20 @@ class ExportadorWord:
             elif tipo == "hr":
                 self._regla()
             elif tipo == "html_block":
-                texto = re.sub(r"<!--.*?-->", "", t.content, flags=re.S)
-                texto = re.sub(r"<[^>]+>", "", texto).strip()
-                if texto:
-                    self._parrafo().add_run(texto)
+                self._html_bloque(t.content)
             i += 1
 
         return self.doc
 
 
 def exportar_docx(texto_md: str, destino: Path, carpeta: Path,
-                  diagramas: list[dict | None] | None = None) -> None:
-    """Punto de entrada: Markdown → archivo .docx."""
+                  diagramas: list[dict | None] | None = None, remotas: bool = True) -> None:
+    """Punto de entrada: Markdown → archivo .docx.
+
+    Con remotas=False no se descargan las imágenes de internet.
+    """
     analisis = renderer.analizar(texto_md)
-    ExportadorWord(analisis, carpeta, diagramas).construir().save(str(destino))
+    memoria = io.BytesIO()
+    ExportadorWord(analisis, carpeta, diagramas, remotas).construir().save(memoria)
+    # Se escribe al final y de una vez: si algo falla, no queda un .docx roto.
+    Path(destino).write_bytes(memoria.getvalue())

@@ -11,13 +11,13 @@ import html
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 from markdown_it import MarkdownIt
 from pygments import highlight as pyg_highlight
 from pygments.formatters import HtmlFormatter
-from pygments.lexers import get_lexer_by_name, guess_lexer
+from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
 # Temas de Pygments para cada modo. Se emiten los dos y el CSS elige.
@@ -44,8 +44,8 @@ class Documento:
     titulo: str = ""
     palabras: int = 0
     minutos: int = 0
-    tiene_mermaid: bool = False
-    tiene_matematicas: bool = False
+    id_titulo: str = ""
+    ids: list[str] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------
@@ -53,28 +53,77 @@ class Documento:
 # --------------------------------------------------------------------------
 
 def _slug(texto: str) -> str:
-    """Convierte un encabezado en un id apto para URL, respetando acentos."""
-    txt = unicodedata.normalize("NFKD", texto)
+    """Convierte un encabezado en un id con las mismas reglas que GitHub.
+
+    Conserva tildes y guiones dobles, para que los enlaces internos escritos
+    para GitHub (#introducción, #c--d) funcionen aquí también.
+    """
+    txt = unicodedata.normalize("NFC", texto).strip().lower()
+    return re.sub(r"[^\w\s-]", "", txt).replace(" ", "-").strip() or "seccion"
+
+
+def _slug_simple(texto: str) -> str:
+    """Forma tolerante de un id: sin tildes ni guiones repetidos."""
+    txt = unicodedata.normalize("NFKD", texto.lower())
     txt = "".join(c for c in txt if not unicodedata.combining(c))
-    txt = re.sub(r"[^\w\s-]", "", txt.lower())
-    txt = re.sub(r"[\s_-]+", "-", txt).strip("-")
-    return txt or "seccion"
+    return re.sub(r"[\W_]+", "-", txt).strip("-")
+
+
+def resolver_ancla(ids: list[str], fragmento: str) -> str | None:
+    """Busca el encabezado al que apunta un #fragmento, exacto o parecido."""
+    ancla = unicodedata.normalize("NFC", unquote(fragmento))
+    if ancla in ids:
+        return ancla
+    parecida = _slug_simple(ancla)
+    return next((i for i in ids if _slug_simple(i) == parecida), None) if parecida else None
+
+
+def lenguaje_de(info: str | None) -> str:
+    """Primera palabra tras las comillas de un bloque de código, o ""."""
+    partes = (info or "").split()
+    return partes[0] if partes else ""
 
 
 def _separar_front_matter(texto: str) -> tuple[dict, str]:
-    """Extrae el bloque YAML inicial delimitado por --- si existe."""
-    if not texto.startswith("---"):
+    """Extrae el bloque YAML inicial delimitado por --- si existe.
+
+    Si lo que hay entre las dos rayas no son datos «clave: valor», es
+    contenido del documento (líneas horizontales) y no se toca.
+    """
+    m = re.match(r"---[ \t]*\n(.*?)^(?:---|\.\.\.)[ \t]*$\n*", texto, re.DOTALL | re.MULTILINE)
+    if not m:
         return {}, texto
-    fin = re.search(r"^---\s*$", texto[3:], re.MULTILINE)
-    if not fin:
-        return {}, texto
-    crudo = texto[3 : 3 + fin.start()]
-    resto = texto[3 + fin.end() :].lstrip("\n")
     try:
-        datos = yaml.safe_load(crudo)
-    except yaml.YAMLError:
+        # BaseLoader deja todo como texto: una fecha imposible no falla y la
+        # que sí es válida se muestra tal como la escribió el autor.
+        datos = yaml.load(m.group(1), Loader=yaml.BaseLoader)  # noqa: S506 — solo crea texto, listas y dict
+    except (yaml.YAMLError, ValueError, RecursionError):
         return {}, texto
-    return (datos if isinstance(datos, dict) else {}), resto
+    if not isinstance(datos, dict):
+        return {}, texto
+    return datos, texto[m.end():]
+
+
+def _dato(meta: dict, *claves: str) -> str:
+    """Primer dato no vacío de la cabecera, como texto."""
+    for clave in claves:
+        valor = meta.get(clave)
+        if isinstance(valor, list):
+            valor = ", ".join(v for v in valor if isinstance(v, str))
+        if isinstance(valor, str) and valor.strip():
+            return valor.strip()
+    return ""
+
+
+def texto_plano(inline) -> str:
+    """Texto de un token en línea sin las marcas de Markdown."""
+    partes = []
+    for h in inline.children or []:
+        if h.type in ("text", "code_inline", "math_inline", "image"):
+            partes.append(h.content)
+        elif h.type in ("softbreak", "hardbreak"):
+            partes.append(" ")
+    return "".join(partes).strip()
 
 
 # --------------------------------------------------------------------------
@@ -137,35 +186,43 @@ def _math_block(state, linea_ini: int, linea_fin: int, silent: bool) -> bool:
     tope = state.eMarks[linea_ini]
     if ini + 2 > tope or state.src[ini : ini + 2] != "$$":
         return False
-    if silent:
-        return True
 
-    primera = state.src[ini + 2 : tope]
+    primera = state.src[ini + 2 : tope].strip()
     lineas: list[str] = []
-    cerrado = False
+    actual = linea_ini
 
-    if primera.strip().endswith("$$"):
-        lineas.append(primera.strip()[:-2])
+    if primera.endswith("$$"):
+        primera = primera[:-2]
         cerrado = True
-    elif primera.strip():
+    else:
+        cerrado = False
+    # «$$a$$ y más texto» es una fórmula dentro de un párrafo, no un bloque.
+    if "$$" in primera:
+        return False
+    if primera:
         lineas.append(primera)
 
-    actual = linea_ini
     while not cerrado:
         actual += 1
         if actual >= linea_fin:
-            break
+            return False
         texto = state.src[state.bMarks[actual] : state.eMarks[actual]]
-        if texto.strip().endswith("$$"):
-            recorte = texto.strip()[:-2]
-            if recorte:
-                lineas.append(recorte)
+        # Una línea con menos sangría queda fuera de la lista que contiene
+        # la fórmula: el bloque no estaba cerrado.
+        if texto.strip() and state.sCount[actual] < state.blkIndent:
+            return False
+        if "$$" in texto:
+            recorte = texto.strip()
+            if recorte.find("$$") != len(recorte) - 2:
+                return False
+            if recorte[:-2]:
+                lineas.append(recorte[:-2])
             cerrado = True
-            break
-        lineas.append(texto)
+        else:
+            lineas.append(texto)
 
-    if not cerrado:
-        return False
+    if silent:
+        return True
 
     state.line = actual + 1
     token = state.push("math_block", "", 0)
@@ -174,6 +231,49 @@ def _math_block(state, linea_ini: int, linea_fin: int, silent: bool) -> bool:
     token.markup = "$$"
     token.map = [linea_ini, state.line]
     return True
+
+
+_URL_SUELTA = re.compile(r"https?://[^\s<>\"'`]+")
+
+
+def _enlazar_urls(state) -> None:
+    """Convierte en enlace las direcciones web escritas tal cual."""
+    for tok in state.tokens:
+        if tok.type != "inline" or "://" not in tok.content:
+            continue
+        nuevos, en_enlace = [], 0
+        for h in tok.children or []:
+            if h.type == "link_open":
+                en_enlace += 1
+            elif h.type == "link_close":
+                en_enlace -= 1
+            elif h.type == "html_inline" and re.match(r"</?a[\s>]", h.content, re.IGNORECASE):
+                en_enlace += -1 if h.content.startswith("</") else 1
+            if h.type != "text" or en_enlace > 0:
+                nuevos.append(h)
+                continue
+            pos = 0
+            for m in _URL_SUELTA.finditer(h.content):
+                url = m.group(0).rstrip(".,;:!?*_~")
+                # Un paréntesis final solo es de la URL si se abrió dentro.
+                while url.endswith(")") and url.count(")") > url.count("("):
+                    url = url[:-1].rstrip(".,;:!?*_~")
+                href = state.md.normalizeLink(url)
+                if len(url) <= 8 or not state.md.validateLink(href):
+                    continue
+                for tipo, etiqueta, anida, texto in (("text", "", 0, h.content[pos:m.start()]),
+                                                     ("link_open", "a", 1, ""), ("text", "", 0, url),
+                                                     ("link_close", "a", -1, "")):
+                    t = type(h)(tipo, etiqueta, anida)
+                    t.content = texto
+                    if tipo == "link_open":
+                        t.attrSet("href", href)
+                    nuevos.append(t)
+                pos = m.start() + len(url)
+            if pos:
+                h.content = h.content[pos:]
+            nuevos.append(h)
+        tok.children = nuevos
 
 
 def _marcar_tareas(state) -> None:
@@ -200,7 +300,12 @@ def _marcar_tareas(state) -> None:
         casilla = f'<input type="checkbox" disabled{" checked" if marcada else ""}> '
         marca = type(tok)("html_inline", "", 0)
         marca.content = casilla
-        tok.children = [marca] + list(tok.children or [])
+        # El texto va envuelto para poder tacharlo sin tachar las subtareas.
+        abre = type(tok)("html_inline", "", 0)
+        abre.content = '<span class="texto-tarea">'
+        cierra = type(tok)("html_inline", "", 0)
+        cierra.content = "</span>"
+        tok.children = [marca, abre, *(tok.children or []), cierra]
 
         tokens[i - 2].attrJoin("class", "tarea hecha" if marcada else "tarea")
         # La lista contenedora también se marca, para quitarle las viñetas.
@@ -210,33 +315,28 @@ def _marcar_tareas(state) -> None:
                 break
 
 
+_FORMATEADOR = HtmlFormatter(nowrap=False, cssclass="hl")
+
+
 def _resaltar(codigo: str, lenguaje: str, _attrs) -> str:
     """Resalta un bloque con Pygments y le añade cabecera con copiar."""
-    lexer = None
-    if lenguaje:
-        try:
-            lexer = get_lexer_by_name(lenguaje, stripall=False)
-        except ClassNotFound:
-            lexer = None
+    try:
+        # Sin etiqueta no se adivina el lenguaje: es lento y suele fallar.
+        lexer = get_lexer_by_name(lenguaje, stripnl=False) if lenguaje else None
+    except ClassNotFound:
+        lexer = None
     if lexer is None:
-        try:
-            lexer = guess_lexer(codigo)
-        except ClassNotFound:
-            etiqueta = lenguaje or "texto"
-            cuerpo = f"<pre><code>{html.escape(codigo)}</code></pre>"
-            return _envolver_codigo(cuerpo, etiqueta, codigo)
-
-    formateador = HtmlFormatter(nowrap=False, cssclass="hl")
-    cuerpo = pyg_highlight(codigo, lexer, formateador)
-    etiqueta = lenguaje or getattr(lexer, "name", "texto")
-    return _envolver_codigo(cuerpo, etiqueta, codigo)
+        cuerpo = f"<pre><code>{html.escape(codigo)}</code></pre>"
+    else:
+        cuerpo = pyg_highlight(codigo, lexer, _FORMATEADOR)
+    return _envolver_codigo(cuerpo, lenguaje or "texto", codigo)
 
 
 def _envolver_codigo(cuerpo: str, etiqueta: str, crudo: str) -> str:
     return (
         '<figure class="bloque-codigo">'
-        f'<figcaption><span class="lenguaje">{html.escape(etiqueta)}</span>'
-        f'<button class="copiar" type="button" data-codigo="{html.escape(crudo)}">Copiar</button>'
+        f'<figcaption><span class="lenguaje" data-texto="{html.escape(etiqueta)}"></span>'
+        f'<button class="copiar" type="button" data-texto="Copiar" aria-label="Copiar" data-codigo="{html.escape(crudo)}"></button>'
         "</figcaption>"
         f"{cuerpo}</figure>\n"
     )
@@ -247,7 +347,7 @@ def _envolver_codigo(cuerpo: str, etiqueta: str, crudo: str) -> str:
 # --------------------------------------------------------------------------
 
 def _crear_parser() -> MarkdownIt:
-    md = MarkdownIt("commonmark", {"html": True, "typographer": True, "highlight": _resaltar})
+    md = MarkdownIt("commonmark", {"html": True, "highlight": _resaltar, "maxNesting": 200})
     md.enable(["table", "strikethrough"])
 
     md.inline.ruler.before("escape", "math_inline", _math_inline)
@@ -257,19 +357,18 @@ def _crear_parser() -> MarkdownIt:
         _math_block,
         {"alt": ["paragraph", "reference", "blockquote", "list"]},
     )
+    md.core.ruler.push("urls", _enlazar_urls)
     md.core.ruler.push("tareas", _marcar_tareas)
 
     def _r_math_inline(self, tokens, idx, options, env):
         tok = tokens[idx]
         clase = "formula bloque" if tok.meta.get("display") else "formula"
-        env["mat"] = True
         return (
             f'<span class="{clase}" data-display="{1 if tok.meta.get("display") else 0}">'
             f"{html.escape(tok.content)}</span>"
         )
 
     def _r_math_block(self, tokens, idx, options, env):
-        env["mat"] = True
         return (
             '<div class="formula-bloque"><span class="formula" data-display="1">'
             f"{html.escape(tokens[idx].content)}</span></div>\n"
@@ -277,10 +376,8 @@ def _crear_parser() -> MarkdownIt:
 
     def _r_fence(self, tokens, idx, options, env):
         tok = tokens[idx]
-        info = (tok.info or "").strip()
-        lenguaje = info.split()[0] if info else ""
+        lenguaje = lenguaje_de(tok.info)
         if lenguaje.lower() == "mermaid":
-            env["mermaid"] = True
             return (
                 '<figure class="diagrama">'
                 f'<div class="mermaid">{html.escape(tok.content)}</div>'
@@ -291,6 +388,10 @@ def _crear_parser() -> MarkdownIt:
     md.add_render_rule("math_inline", _r_math_inline)
     md.add_render_rule("math_block", _r_math_block)
     md.add_render_rule("fence", _r_fence)
+    # Las tablas anchas se desplazan dentro de su caja en vez de cortarse.
+    md.add_render_rule("table_open", lambda self, tokens, idx, options, env:
+                       '<div class="caja-tabla">' + self.renderToken(tokens, idx, options, env))
+    md.add_render_rule("table_close", lambda self, tokens, idx, options, env: "</table></div>\n")
     return md
 
 
@@ -301,8 +402,8 @@ _MD = _crear_parser()
 # Post-proceso del árbol de tokens
 # --------------------------------------------------------------------------
 
-def _anclar_encabezados(tokens) -> list[dict]:
-    """Pone id a cada encabezado y devuelve el índice del documento."""
+def _anclar_encabezados(tokens) -> tuple[list[dict], list[str]]:
+    """Pone id a cada encabezado; devuelve el índice y todos los id."""
     indice: list[dict] = []
     usados: dict[str, int] = {}
 
@@ -310,23 +411,35 @@ def _anclar_encabezados(tokens) -> list[dict]:
         if tok.type != "heading_open":
             continue
         nivel = int(tok.tag[1])
-        texto = tokens[i + 1].content.strip() if i + 1 < len(tokens) else ""
+        texto = texto_plano(tokens[i + 1])
         if not texto:
             continue
 
-        base = _slug(texto)
-        if base in usados:
+        base = ident = _slug(texto)
+        while ident in usados:
             usados[base] += 1
-            base = f"{base}-{usados[base]}"
-        else:
-            usados[base] = 0
+            ident = f"{base}-{usados[base]}"
+        usados[ident] = 0
 
-        tok.attrSet("id", base)
+        tok.attrSet("id", ident)
         tok.attrJoin("class", "encabezado")
         if nivel <= 3:
-            indice.append({"nivel": nivel, "texto": texto, "id": base})
+            indice.append({"nivel": nivel, "texto": texto, "id": ident})
 
-    return indice
+    return indice, list(usados)
+
+
+def _arreglar_enlaces_internos(tokens, ids: list[str]) -> None:
+    """Dirige cada enlace #sección al id real de su encabezado."""
+    for tok in tokens:
+        for hijo in tok.children or []:
+            if hijo.type != "link_open":
+                continue
+            href = str(hijo.attrGet("href") or "")
+            if href.startswith("#"):
+                destino = resolver_ancla(ids, href[1:])
+                if destino:
+                    hijo.attrSet("href", f"#{destino}")
 
 
 def _convertir_avisos(htm: str) -> str:
@@ -344,23 +457,24 @@ def _convertir_avisos(htm: str) -> str:
     return patron.sub(reemplazo, htm)
 
 
-def _sacar_titulo(titulo: str, tokens, indice: list[dict]) -> tuple[str, list[dict]]:
+def _sacar_titulo(titulo: str, tokens, indice: list[dict]) -> tuple[str, list[dict], str]:
     """Quita del cuerpo el h1 que ya se muestra en la cabecera.
 
     Sin esto el título aparece dos veces: una en la cabecera del visor y otra
-    como primer encabezado del documento.
+    como primer encabezado del documento. Devuelve también su id, para que los
+    enlaces al título sigan funcionando.
     """
     pos = next((i for i, tok in enumerate(tokens) if tok.type == "heading_open"), None)
-    if pos is None or tokens[pos].tag != "h1":
-        return titulo, indice
+    if pos is None or tokens[pos].tag != "h1" or tokens[pos].level:
+        return titulo, indice, ""
 
-    texto = tokens[pos + 1].content.strip()
+    texto = texto_plano(tokens[pos + 1])
     if titulo and texto != titulo:
-        return titulo, indice
+        return titulo, indice, ""
 
-    hid = tokens[pos].attrGet("id")
+    hid = str(tokens[pos].attrGet("id") or "")
     del tokens[pos : pos + 3]
-    return (titulo or texto), [e for e in indice if e["id"] != hid]
+    return (titulo or texto), [e for e in indice if e["id"] != hid], hid
 
 
 # --------------------------------------------------------------------------
@@ -377,6 +491,8 @@ class Analisis:
     titulo: str
     env: dict
     fuente: str
+    id_titulo: str = ""
+    ids: list[str] = field(default_factory=list)
 
 
 def analizar(texto: str) -> Analisis:
@@ -385,13 +501,15 @@ def analizar(texto: str) -> Analisis:
 
     env: dict = {}
     tokens = _MD.parse(cuerpo_md, env)
-    indice = _anclar_encabezados(tokens)
+    indice, ids = _anclar_encabezados(tokens)
+    _arreglar_enlaces_internos(tokens, ids)
 
     # Título: front-matter primero, si no el h1 inicial (que se saca del cuerpo).
-    titulo = str(meta.get("title") or meta.get("titulo") or "")
-    titulo, indice = _sacar_titulo(titulo, tokens, indice)
+    titulo, indice, id_titulo = _sacar_titulo(_dato(meta, "title", "titulo"), tokens, indice)
 
-    return Analisis(meta, tokens, indice, titulo, env, cuerpo_md)
+    # Solo los datos que se muestran, ya como texto.
+    meta = {k: v for k in ("autor", "author", "fecha", "date") if (v := _dato(meta, k))}
+    return Analisis(meta, tokens, indice, titulo, env, cuerpo_md, id_titulo, ids)
 
 
 def renderizar(texto: str) -> Documento:
@@ -408,19 +526,9 @@ def renderizar(texto: str) -> Documento:
         titulo=a.titulo,
         palabras=palabras,
         minutos=max(1, round(palabras / 220)),
-        tiene_mermaid=bool(a.env.get("mermaid")),
-        tiene_matematicas=bool(a.env.get("mat")),
+        id_titulo=a.id_titulo,
+        ids=a.ids,
     )
-
-
-def renderizar_archivo(ruta: str | Path) -> Documento:
-    """Lee un .md del disco y lo renderiza."""
-    ruta = Path(ruta)
-    texto = ruta.read_text(encoding="utf-8", errors="replace")
-    doc = renderizar(texto)
-    if not doc.titulo:
-        doc.titulo = ruta.stem
-    return doc
 
 
 def css_resaltado() -> str:

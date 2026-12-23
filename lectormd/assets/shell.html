@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <!-- Solo se ejecutan los scripts propios del lector. Un .md con HTML incrustado
-     no puede correr JavaScript (ni <script> ni atributos on*=) ni hacer
-     peticiones de red; sí puede mostrar imágenes remotas. -->
+     no puede correr JavaScript (ni <script> ni atributos on*=). La única
+     petición de red posible es cargar imágenes remotas, y se puede desactivar
+     en el menú del programa. Los id llevan el prefijo _ui_ para no chocar con
+     los de los encabezados del documento. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; img-src file: data: blob: https: http:; font-src file: data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>lectorMD</title>
@@ -14,20 +16,20 @@
 </head>
 <body data-tema="claro" data-fuente="sans" data-indice="oculto">
 
-<div id="progreso"></div>
+<div id="_ui_progreso"></div>
 
 <div class="marco">
-  <nav id="indice" aria-label="Contenido del documento"></nav>
+  <nav id="_ui_indice" aria-label="Contenido del documento"></nav>
 
   <main>
-    <header id="cabecera" style="display:none">
-      <h1 id="titulo"></h1>
-      <div id="meta"></div>
+    <header id="_ui_cabecera" style="display:none">
+      <a id="_ui_ancla"></a><h1 id="_ui_titulo"></h1>
+      <div id="_ui_meta"></div>
     </header>
 
     <article class="contenido"></article>
 
-    <section id="vacio">
+    <section id="_ui_vacio">
       <div class="icono">◧</div>
       <h2>Ningún documento abierto</h2>
       <p>Arrastra un archivo <strong>.md</strong> hasta aquí, o pulsa <kbd>Ctrl</kbd>+<kbd>O</kbd> para buscarlo.</p>
@@ -35,11 +37,10 @@
   </main>
 </div>
 
-<div id="lupa"><img alt="Imagen ampliada"></div>
-<div id="flotante" role="status" aria-live="polite"></div>
+<div id="_ui_lupa"><img alt="Imagen ampliada"></div>
+<div id="_ui_flotante" role="status" aria-live="polite"></div>
 
 <script src="vendor/katex/katex.min.js"></script>
-<script src="vendor/mermaid.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

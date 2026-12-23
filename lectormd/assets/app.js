@@ -39,31 +39,96 @@
     return document.body.dataset.tema === "oscuro" ? "dark" : "default";
   }
 
-  async function pintarDiagramas() {
-    const nodos = $$(".mermaid");
-    if (!nodos.length || typeof mermaid === "undefined") return;
+  // Mermaid pesa 5,5 MB: solo se carga cuando un documento lo necesita.
+  let cargaMermaid = null;
+  function cargarMermaid() {
+    if (!cargaMermaid) {
+      cargaMermaid = new Promise((resolver, rechazar) => {
+        const s = document.createElement("script");
+        s.src = "vendor/mermaid.min.js";
+        s.onload = resolver;
+        s.onerror = () => rechazar(new Error("no se pudo cargar Mermaid"));
+        document.head.appendChild(s);
+      });
+    }
+    return cargaMermaid;
+  }
 
-    // Se guarda el código fuente para poder repintar al cambiar de tema.
-    nodos.forEach((n) => {
-      if (!n.dataset.fuente) n.dataset.fuente = n.textContent.trim();
-      n.removeAttribute("data-processed");
-      n.textContent = n.dataset.fuente;
+  // Diagramas ya dibujados, para no repetirlos al editar o cambiar de tema.
+  const dibujados = new Map();
+  let contadorDiagramas = 0;
+
+  // Los repintados van en fila: dos a la vez mezclarían sus configuraciones.
+  let filaDiagramas = Promise.resolve();
+  function pintarDiagramas() {
+    filaDiagramas = filaDiagramas.then(dibujarPendientes).catch((e) => console.warn("mermaid:", e));
+    return filaDiagramas;
+  }
+
+  function claveDiagrama(n) {
+    if (n.dataset.fuente === undefined) n.dataset.fuente = n.textContent.trim();
+    return [temaMermaid(), etiquetasSvg, n.dataset.fuente].join("|");
+  }
+
+  /* Coloca al instante los que ya se dibujaron: al editar no parpadean. */
+  function reponerDiagramas() {
+    $$(".contenido .mermaid").forEach((n) => {
+      const clave = claveDiagrama(n);
+      const svg = dibujados.get(clave);
+      if (!svg) return;
+      n.innerHTML = svg;
+      n.dataset.clave = clave;
     });
+  }
 
+  async function dibujarPendientes() {
+    const nodos = $$(".contenido .mermaid");
+    if (!nodos.length) return;
+    await cargarMermaid();
+
+    const tema = temaMermaid();
+    const conSvg = etiquetasSvg;
     mermaid.initialize({
       startOnLoad: false,
-      theme: temaMermaid(),
+      theme: tema,
       securityLevel: "strict",
-      htmlLabels: !etiquetasSvg,
+      suppressErrorRendering: true,
+      htmlLabels: !conSvg,
       // Con etiquetas SVG, Mermaid parte palabras largas a 200 px.
-      flowchart: { htmlLabels: !etiquetasSvg, wrappingWidth: etiquetasSvg ? 480 : 200 },
+      flowchart: { htmlLabels: !conSvg, wrappingWidth: conSvg ? 480 : 200 },
       fontFamily: getComputedStyle(document.body).getPropertyValue("--fuente-ui"),
     });
 
-    try {
-      await mermaid.run({ nodes: nodos });
-    } catch (e) {
-      console.warn("mermaid:", e);
+    for (const n of nodos) {
+      // Mientras tanto se pudo cargar otro contenido: ese nodo ya no importa.
+      if (!n.isConnected) continue;
+      claveDiagrama(n);
+      const clave = [tema, conSvg, n.dataset.fuente].join("|");
+      if (n.dataset.clave === clave) continue;
+      let svg = dibujados.get(clave);
+      if (svg === undefined) {
+        const id = "_ui_diagrama_" + ++contadorDiagramas;
+        try {
+          svg = (await mermaid.render(id, n.dataset.fuente)).svg;
+        } catch (e) {
+          svg = null;
+          console.warn("mermaid:", e);
+          [id, "d" + id].forEach((x) => { const r = document.getElementById(x); if (r) r.remove(); });
+        }
+        if (dibujados.size >= 200) dibujados.delete(dibujados.keys().next().value);
+        dibujados.set(clave, svg);
+      }
+      n.dataset.clave = clave;
+      if (svg !== null) {
+        n.innerHTML = svg;
+      } else {
+        const aviso = document.createElement("p");
+        aviso.className = "diagrama-error";
+        aviso.textContent = "Este diagrama tiene un error de sintaxis";
+        const codigo = document.createElement("pre");
+        codigo.textContent = n.dataset.fuente;
+        n.replaceChildren(aviso, codigo);
+      }
     }
   }
 
@@ -127,11 +192,10 @@
           try { document.execCommand("copy"); } catch (_) {}
           ta.remove();
         }
-        const previo = btn.textContent;
-        btn.textContent = "Copiado";
+        btn.dataset.texto = "Copiado";
         btn.classList.add("listo");
         setTimeout(() => {
-          btn.textContent = previo;
+          btn.dataset.texto = "Copiar";
           btn.classList.remove("listo");
         }, 1400);
       });
@@ -153,7 +217,7 @@
 
   /* ---------------------------------------------------------------- lupa */
   function activarLupa() {
-    const lupa = $("#lupa");
+    const lupa = $("#_ui_lupa");
     const img = $("img", lupa);
     $$(".contenido img").forEach((el) => {
       if (el.dataset.lupa === "1") return;
@@ -172,44 +236,82 @@
   function indexar() {
     encabezados = $$(".contenido .encabezado").filter((h) => h.id);
     enlacesIndice = new Map();
-    $$("#indice a").forEach((a) => enlacesIndice.set(a.getAttribute("href").slice(1), a));
+    enlaceActivo = null;
+    $$("#_ui_indice a").forEach((a) => enlacesIndice.set(a.getAttribute("href").slice(1), a));
   }
+
+  let enlaceActivo = null;
 
   function alDesplazar() {
     const alto = document.documentElement.scrollHeight - window.innerHeight;
     const pct = alto > 0 ? (window.scrollY / alto) * 100 : 0;
-    $("#progreso").style.width = pct + "%";
+    $("#_ui_progreso").style.width = pct + "%";
 
-    if (!encabezados.length) return;
-    const limite = window.innerHeight * 0.3;
-    let actual = encabezados[0];
-    for (const h of encabezados) {
-      if (h.getBoundingClientRect().top <= limite) actual = h;
-      else break;
+    let activo = null;
+    if (encabezados.length) {
+      // Van en orden de arriba abajo: búsqueda binaria del último que ya pasó.
+      const limite = window.innerHeight * 0.3;
+      let a = 0;
+      let b = encabezados.length - 1;
+      if (alto > 0 && window.scrollY >= alto - 4) a = b;
+      while (a < b) {
+        const medio = (a + b + 1) >> 1;
+        if (encabezados[medio].getBoundingClientRect().top <= limite) a = medio;
+        else b = medio - 1;
+      }
+      activo = enlacesIndice.get(encabezados[a].id) || null;
     }
-    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4) {
-      actual = encabezados[encabezados.length - 1];
-    }
-
-    enlacesIndice.forEach((a) => a.classList.remove("activo"));
-    const activo = enlacesIndice.get(actual.id);
+    if (activo === enlaceActivo) return;
+    if (enlaceActivo) enlaceActivo.classList.remove("activo");
+    enlaceActivo = activo;
     if (activo) {
       activo.classList.add("activo");
-      const caja = $("#indice");
+      const caja = $("#_ui_indice");
       const r = activo.getBoundingClientRect();
       const rc = caja.getBoundingClientRect();
-      if (r.top < rc.top || r.bottom > rc.bottom) activo.scrollIntoView({ block: "nearest" });
+      // Se mueve solo el índice: scrollIntoView arrastraría también la página.
+      if (r.top < rc.top) caja.scrollTop -= rc.top - r.top + 8;
+      else if (r.bottom > rc.bottom) caja.scrollTop += r.bottom - rc.bottom + 8;
     }
+  }
+
+  let fotogramaPedido = false;
+  function programarDesplazar() {
+    if (fotogramaPedido) return;
+    fotogramaPedido = true;
+    requestAnimationFrame(() => {
+      fotogramaPedido = false;
+      alDesplazar();
+    });
   }
 
   /* ------------------------------------------------------ aviso flotante */
   let temporizador = null;
   function avisar(texto, tipo = "ok") {
-    const el = $("#flotante");
+    const el = $("#_ui_flotante");
     el.textContent = texto;
     el.className = "visible " + tipo;
     clearTimeout(temporizador);
     temporizador = setTimeout(() => (el.className = ""), tipo === "error" ? 5000 : 2600);
+  }
+
+  /* ------------------------------------------------- tablas en papel
+     Un A4 con márgenes de 16 mm deja 178 mm (673 px). Las tablas cuyo ancho
+     mínimo no cabe se reducen al imprimir, hasta un límite legible. */
+  const ANCHO_A4 = 673;
+  function ajustarTablas() {
+    $$(".contenido table").forEach((t) => {
+      t.classList.remove("apretada");
+      const previo = t.style.width;
+      t.style.width = "min-content";
+      const tam = parseFloat(getComputedStyle(t).fontSize);
+      // 10,5 pt = 14 px es el cuerpo del texto en papel.
+      const enPapel = t.offsetWidth * ((14 * 0.92) / tam);
+      t.style.width = previo;
+      if (enPapel <= ANCHO_A4) return;
+      t.style.setProperty("--reduccion", Math.max(0.55, ANCHO_A4 / enPapel).toFixed(3));
+      t.classList.add("apretada");
+    });
   }
 
   /* ------------------------------------------------------- API para Python */
@@ -221,40 +323,45 @@
     },
 
     cargar(datos) {
-      $("#vacio").style.display = "none";
-      $("#cabecera").style.display = "";
+      $("#_ui_vacio").style.display = "none";
+      $("#_ui_cabecera").style.display = "";
       $(".contenido").innerHTML = datos.cuerpo;
-      $("#titulo").textContent = datos.titulo || "";
+      $("#_ui_titulo").textContent = datos.titulo || "";
+      $("#_ui_cabecera > a").id = datos.idTitulo || "_ui_ancla";
 
-      const meta = $("#meta");
+      const meta = $("#_ui_meta");
       meta.innerHTML = "";
       const m = datos.meta || {};
-      const trozos = [m.autor, m.author, m.fecha, m.date].filter(Boolean).map(String);
-      trozos.push(datos.palabras.toLocaleString("es") + " palabras");
-      trozos.push(datos.minutos + " min de lectura");
-      trozos.forEach((t, i) => {
+      const propios = [m.autor, m.author, m.fecha, m.date].filter(Boolean);
+      const calculados = [
+        datos.palabras.toLocaleString("es") + (datos.palabras === 1 ? " palabra" : " palabras"),
+        datos.minutos + " min de lectura",
+      ];
+      [...propios, ...calculados].forEach((t, i) => {
         if (i) {
           const p = document.createElement("span");
           p.className = "punto";
           meta.appendChild(p);
         }
         const s = document.createElement("span");
-        s.textContent = t;
+        if (i < propios.length) s.textContent = t;
+        else s.dataset.texto = t;
         meta.appendChild(s);
       });
 
-      const idx = $("#indice");
+      const idx = $("#_ui_indice");
       idx.innerHTML = "";
       if (datos.indice && datos.indice.length > 1) {
         const h2 = document.createElement("h2");
-        h2.textContent = "Contenido";
+        h2.dataset.texto = "Contenido";
         const ul = document.createElement("ul");
         datos.indice.forEach((e) => {
           const li = document.createElement("li");
           const a = document.createElement("a");
           a.href = "#" + e.id;
           a.className = "n" + e.nivel;
-          a.textContent = e.texto;
+          a.dataset.texto = e.texto;
+          a.setAttribute("aria-label", e.texto);
           a.title = e.texto;
           li.appendChild(a);
           ul.appendChild(li);
@@ -262,22 +369,34 @@
         idx.append(h2, ul);
         if (document.body.dataset.indice !== "cerrado") document.body.dataset.indice = "visible";
       } else {
-        document.body.dataset.indice = document.body.dataset.indice === "cerrado" ? "cerrado" : "oculto";
+        if (document.body.dataset.indice !== "cerrado") document.body.dataset.indice = "oculto";
       }
 
       ponerAnclas();
       activarCopiar();
       activarLupa();
       pintarFormulas();
+      reponerDiagramas();
       pintarDiagramas();
       indexar();
-      if (!datos.conservarScroll) window.scrollTo(0, 0);
+      const destino = datos.ancla && document.getElementById(datos.ancla);
+      if (destino) destino.scrollIntoView({ behavior: "instant" });
+      else if (!datos.conservarScroll) window.scrollTo({ top: 0, behavior: "instant" });
       alDesplazar();
       window.__docCargado = true;
       return datos.indice ? datos.indice.length : 0;
     },
 
+    cerrarLupa() {
+      $("#_ui_lupa").classList.remove("visible");
+    },
+
     tema(t) {
+      // Durante una exportación manda el tema claro; el nuevo se aplica después.
+      if (temaPrevio) {
+        temaPrevio = t;
+        return;
+      }
       document.body.dataset.tema = t;
       pintarDiagramas();
     },
@@ -299,8 +418,12 @@
       temaPrevio = document.body.dataset.tema;
       document.body.dataset.tema = "claro";
       etiquetasSvg = !!opciones.svg;
-      $("#lupa").classList.remove("visible");
-      Promise.all([pintarDiagramas(), document.fonts.ready]).then(() => {
+      $("#_ui_lupa").classList.remove("visible");
+      ajustarTablas();
+      const imagenes = $$(".contenido img").map((i) => i.decode().catch(() => {}));
+      // Una imagen remota que no responde no debe bloquear la exportación.
+      const plazo = new Promise((r) => setTimeout(r, 8000));
+      Promise.all([pintarDiagramas(), document.fonts.ready, Promise.race([Promise.all(imagenes), plazo])]).then(() => {
         // Dos fotogramas para que el repintado termine antes de imprimir. Una
         // vista oculta no genera fotogramas: por eso hay un plazo de respaldo.
         let hecho = false;
@@ -318,7 +441,7 @@
 
     capturarDiagramas() {
       window.__diagramas = null;
-      const svgs = $$(".mermaid").map((n) => $("svg", n));
+      const svgs = $$("figure.diagrama > .mermaid").map((n) => $("svg", n));
       Promise.all(svgs.map((s) => (s ? svgAPng(s) : Promise.resolve(null)))).then((r) => {
         window.__diagramas = JSON.stringify(r);
       });
@@ -334,10 +457,10 @@
   };
 
   /* ------------------------------------------------------------- arranque */
-  window.addEventListener("scroll", alDesplazar, { passive: true });
-  window.addEventListener("resize", alDesplazar, { passive: true });
-  $("#lupa").addEventListener("click", () => $("#lupa").classList.remove("visible"));
+  window.addEventListener("scroll", programarDesplazar, { passive: true });
+  window.addEventListener("resize", programarDesplazar, { passive: true });
+  $("#_ui_lupa").addEventListener("click", () => $("#_ui_lupa").classList.remove("visible"));
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") $("#lupa").classList.remove("visible");
+    if (e.key === "Escape") $("#_ui_lupa").classList.remove("visible");
   });
 })();
