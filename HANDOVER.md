@@ -10,8 +10,9 @@ tarea. Vocabulario de estado: `VERIFICADO`, `SIN VERIFICAR`, `DEFECTUOSO`,
   GitHub del 2026-09-30 con .deb, AppImage, instalador y portable de Windows).
   Anteriores: 2.0.1 (`efbce12`, no abre en Linux recientes: D12) y 2.0.0
   (`ef7bd26`, mismo fallo).
+- En `main`, sin publicar: editor integrado y correcciones D16–D47 (ver historial
+  del 2026-12-23). `__version__` sigue en 2.0.2 hasta que el autor decida publicar.
 - CI: última ejecución en `main` y en `v2.0.2` con éxito (2026-09-30).
-- Árbol de trabajo limpio y sincronizado con `origin/main` a 2026-09-29.
 
 ## Defectos y mejoras conocidos
 
@@ -21,52 +22,52 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 | # | Estado | Descripción |
 |---|---|---|
 | D1 | PENDIENTE | `dist/paquetes/` local se compiló el 2026-09-22 antes de `ef7bd26`: no incluye la corrección del modo terminal. Los paquetes buenos son los de la release de GitHub. |
-| D2 | PENDIENTE | No hay tests automáticos; solo la prueba de humo de la CI. |
+| D2 | VERIFICADO | No hay tests automáticos; solo la prueba de humo de la CI. → 2026-12-23: 103 pruebas con pytest, también en la CI. |
 | D3 | PENDIENTE | No hay `pyproject.toml`: el paquete no se instala con pip ni tiene *entry point*. |
 | D4 | PENDIENTE | CSP de `shell.html`: `script-src file:` admite cualquier script local, no solo los del programa (hoy no explotable porque el cuerpo entra por `innerHTML`). |
-| D5 | PENDIENTE | `img-src http: https:` y la exportación a Word descargan imágenes remotas al abrir/exportar: filtra la IP de quien lee (píxel de rastreo). |
+| D5 | VERIFICADO | `img-src http: https:` y la exportación a Word descargan imágenes remotas al abrir/exportar: filtra la IP de quien lee (píxel de rastreo). → Se puede desactivar en el menú; por defecto siguen activas. Prueba automática. |
 | D6 | PENDIENTE | En Ubuntu 24.04+ se desactiva el sandbox de Chromium (`app.py`, `_preparar_entorno`). Decisión documentada; revisar si hay alternativa. |
 | D7 | PENDIENTE | Datos duplicados: paletas en `style.css` y `PALETAS` de `app.py`; `AVISOS` en `renderer.py` y `exportar.py` con colores distintos; `lectormd.svg` en `assets/` y `packaging/iconos/`. |
-| D8 | PENDIENTE | Código sin uso: `renderer.renderizar_archivo()` y los campos `tiene_mermaid` / `tiene_matematicas` de `Documento`. |
+| D8 | VERIFICADO | Código sin uso: `renderer.renderizar_archivo()` y los campos `tiene_mermaid` / `tiene_matematicas` de `Documento`. → Eliminado. |
 | D9 | PENDIENTE | `mathml2omml==0.0.2` fijada y muy pequeña: si falla, las fórmulas caen a texto plano sin aviso. |
 | D10 | PENDIENTE | `PySide6<6.12`: habrá que probar y subir el tope cuando salga Qt 6.12. |
 | D11 | PENDIENTE | GitHub muestra a `claude` en Contributors. Origen: el primer push (2026-09-23 05:23Z) subió `4e59add` y `e0891d2` con `Co-Authored-By: Claude Opus 5.5`; a los 7 min un force-push los sustituyó por `4631f04` y `492112c`, que están limpios. Los commits viejos siguen en GitHub sin rama, los referencia la ejecución de Actions `35822208398` y la barra lateral de Contributors está en caché. El historial actual (local y remoto) está limpio. 2026-09-29: se sube un commit nuevo para forzar el recálculo; borrar la ejecución `35822208398` queda para el autor (Actions → ejecución → «Delete workflow run»). Si persiste: GitHub Support. |
 | D12 | DEFECTUOSO | 2.0.1 (.deb y AppImage de la CI) aborta al abrir la ventana en Zorin 18 / Ubuntu 24.04: `Could not initialize GLX`. Causa: la CI (Ubuntu 22.04) empaqueta `libstdc++.so.6` (GLIBCXX 3.4.30) y `libgcc_s.so.1`, más viejas que las que necesita Mesa del sistema (3.4.33). Corregido en `packaging/lectormd.spec` (se excluyen en Linux) y publicado en 2.0.2; falta abrir la 2.0.2 instalada. El modo terminal no falla porque usa offscreen sin GPU: por eso la prueba de humo de la CI no lo detectó. |
-| D13 | PENDIENTE | La CI no prueba la ventana real: solo exporta en offscreen con `--disable-gpu`. Un fallo de GLX o del plugin xcb pasa sin detectarse. |
+| D13 | SIN VERIFICAR | La CI no prueba la ventana real: solo exporta en offscreen con `--disable-gpu`. Un fallo de GLX o del plugin xcb pasa sin detectarse. → La CI abre la ventana con xvfb; ver el resultado de la ejecución. |
 | D14 | PENDIENTE | La glib empaquetada (22.04) choca con módulos GIO del sistema (`libgvfsdbus.so: undefined symbol: g_task_set_static_name`). Hoy solo es un aviso; vigilar. |
 | D15 | PENDIENTE | En este equipo no está instalado `libxcb-cursor0`: las compilaciones locales salen sin él y no abren ventana (`build.sh` solo avisa). También impide `python -m lectormd` en desarrollo. |
-| D16 | DEFECTUOSO | Los encabezados «Progreso», «Índice», «Meta»… chocan con los `id` de la interfaz: se descolocan en pantalla y desaparecen del PDF. |
-| D17 | DEFECTUOSO | Un `.md` con `<meta http-equiv="refresh">` abre el navegador sin que nadie haga clic. |
-| D18 | DEFECTUOSO | Un clic en un enlace a un `.desktop` o `.exe` local se lo pasa al sistema sin confirmar. |
-| D19 | DEFECTUOSO | Se pierde el texto entre dos `---` al principio del documento aunque no sea una cabecera YAML. |
-| D20 | DEFECTUOSO | `$$a$$ y más texto` se traga lo que sigue hasta el próximo `$$`. |
-| D21 | DEFECTUOSO | Las listas de más de 9 niveles pierden los niveles más profundos. |
-| D22 | DEFECTUOSO | La exportación a Word falla entera por caracteres de control, por ```` ``` ```` seguido de espacios o por una URL de imagen mal escrita. |
-| D23 | DEFECTUOSO | Si se abre otro documento durante la exportación a Word, se exporta el nuevo. |
-| D24 | DEFECTUOSO | Las tablas anchas se cortan en el PDF. |
-| D25 | DEFECTUOSO | Una fecha inválida en la cabecera YAML impide abrir el archivo, sin mensaje. |
-| D26 | DEFECTUOSO | Los enlaces internos con tilde (`#introducción`) no funcionan; puede haber `id` repetidos. |
-| D27 | DEFECTUOSO | Los enlaces a `otro.md#sección` se rompen (`#` pasa a `%23`). |
-| D28 | DEFECTUOSO | Título e índice muestran el Markdown sin interpretar (`**X**`). |
-| D29 | DEFECTUOSO | Las tareas con formato se parten en columnas; las subtareas de una tarea hecha salen tachadas. |
-| D30 | DEFECTUOSO | Archivos con BOM, Windows-1252 o UTF-16 se leen mal. |
-| D31 | DEFECTUOSO | Si el archivo se borra y se recrea tarde, sale un error y deja de vigilarse. |
-| D32 | DEFECTUOSO | Cerrar la ventana durante una exportación da un error interno y deja el cursor en espera. |
-| D33 | DEFECTUOSO | En Word, `\vec`, `\bar`, `\underbrace`, `\overbrace` y `aligned` salen como texto plano (concreta D9). |
-| D34 | DEFECTUOSO | En Word se pierden las `<img>`, los enlaces internos no enlazan, sale `&nbsp;` literal y las listas no respetan su número inicial. |
-| D35 | DEFECTUOSO | Esc no cierra la imagen ampliada. |
-| D36 | DEFECTUOSO | La búsqueda cuenta también los textos del índice y de los botones. |
-| D37 | DEFECTUOSO | El menú contextual y los diálogos de Qt salen en inglés. |
-| D38 | DEFECTUOSO | En modo terminal, un archivo sin permiso de lectura tarda 60 s en fallar. |
-| D39 | DEFECTUOSO | Un `src='…'` escrito como código se muestra con la ruta cambiada. |
-| D40 | DEFECTUOSO | Exportar tablas a Word es cuadrático: 600 filas × 5 columnas tardan 122 s. |
-| D41 | PENDIENTE | Desplazarse con 4000 encabezados cuesta 10 ms por evento. |
-| D42 | PENDIENTE | Adivinar el lenguaje de los bloques sin etiqueta es lento y a menudo erróneo. |
-| D43 | PENDIENTE | Mermaid (5,5 MB) se carga siempre, haya o no diagramas. |
-| D44 | DEFECTUOSO | El `.deb` no declara `libstdc++6` ni `libgcc-s1`, que ya no incluye. |
-| D45 | PENDIENTE | Compilación no reproducible: versiones sin fijar, `appimagetool` sin verificar, permisos de escritura en toda la CI. |
-| D46 | PENDIENTE | `TERCEROS.md` no incluye los textos de las licencias. |
-| D47 | DEFECTUOSO | README y `shell.html` dicen que un documento no hace peticiones de red; las imágenes remotas sí las hacen (D5). |
+| D16 | VERIFICADO | Los encabezados «Progreso», «Índice», «Meta»… chocan con los `id` de la interfaz: se descolocan en pantalla y desaparecen del PDF. → Corregido; prueba automática. |
+| D17 | VERIFICADO | Un `.md` con `<meta http-equiv="refresh">` abre el navegador sin que nadie haga clic. → Corregido; prueba automática. |
+| D18 | SIN VERIFICAR | Un clic en un enlace a un `.desktop` o `.exe` local se lo pasa al sistema sin confirmar. → Corregido: se muestra la carpeta. Probado en Linux; falta Windows. |
+| D19 | VERIFICADO | Se pierde el texto entre dos `---` al principio del documento aunque no sea una cabecera YAML. → Corregido; prueba automática. |
+| D20 | VERIFICADO | `$$a$$ y más texto` se traga lo que sigue hasta el próximo `$$`. → Corregido; prueba automática. |
+| D21 | VERIFICADO | Las listas de más de 9 niveles pierden los niveles más profundos. → Corregido; prueba automática. |
+| D22 | VERIFICADO | La exportación a Word falla entera por caracteres de control, por ```` ``` ```` seguido de espacios o por una URL de imagen mal escrita. → Corregido; prueba automática. |
+| D23 | VERIFICADO | Si se abre otro documento durante la exportación a Word, se exporta el nuevo. → Corregido; prueba automática. |
+| D24 | VERIFICADO | Las tablas anchas se cortan en el PDF. → Corregido: se reducen al imprimir. PDF revisado. |
+| D25 | VERIFICADO | Una fecha inválida en la cabecera YAML impide abrir el archivo, sin mensaje. → Corregido; prueba automática. |
+| D26 | VERIFICADO | Los enlaces internos con tilde (`#introducción`) no funcionan; puede haber `id` repetidos. → Corregido; prueba automática. |
+| D27 | VERIFICADO | Los enlaces a `otro.md#sección` se rompen (`#` pasa a `%23`). → Corregido; prueba automática. |
+| D28 | VERIFICADO | Título e índice muestran el Markdown sin interpretar (`**X**`). → Corregido; prueba automática. |
+| D29 | VERIFICADO | Las tareas con formato se parten en columnas; las subtareas de una tarea hecha salen tachadas. → Corregido; captura revisada. |
+| D30 | VERIFICADO | Archivos con BOM, Windows-1252 o UTF-16 se leen mal. → Corregido; prueba automática. |
+| D31 | VERIFICADO | Si el archivo se borra y se recrea tarde, sale un error y deja de vigilarse. → Corregido; prueba automática. |
+| D32 | VERIFICADO | Cerrar la ventana durante una exportación da un error interno y deja el cursor en espera. → Corregido; prueba automática. |
+| D33 | SIN VERIFICAR | En Word, `\vec`, `\bar`, `\underbrace`, `\overbrace` y `aligned` salen como texto plano (concreta D9). → Se generan como ecuaciones nativas; falta verlas en Word (aquí no está libreoffice-math). |
+| D34 | SIN VERIFICAR | En Word se pierden las `<img>`, los enlaces internos no enlazan, sale `&nbsp;` literal y las listas no respetan su número inicial. → Corregido y revisado en LibreOffice; falta abrirlo en Word. |
+| D35 | VERIFICADO | Esc no cierra la imagen ampliada. → Corregido; prueba automática. |
+| D36 | VERIFICADO | La búsqueda cuenta también los textos del índice y de los botones. → Corregido; prueba automática. |
+| D37 | SIN VERIFICAR | El menú contextual y los diálogos de Qt salen en inglés. → Corregido; falta ver el menú y los diálogos en la ventana real. |
+| D38 | VERIFICADO | En modo terminal, un archivo sin permiso de lectura tarda 60 s en fallar. → Corregido; prueba automática. |
+| D39 | VERIFICADO | Un `src='…'` escrito como código se muestra con la ruta cambiada. → Corregido; prueba automática. |
+| D40 | VERIFICADO | Exportar tablas a Word es cuadrático: 600 filas × 5 columnas tardan 122 s. → Corregido; prueba automática. |
+| D41 | VERIFICADO | Desplazarse con 4000 encabezados cuesta 10 ms por evento. → 0,02 ms por evento. |
+| D42 | VERIFICADO | Adivinar el lenguaje de los bloques sin etiqueta es lento y a menudo erróneo. → Ya no se adivina. |
+| D43 | VERIFICADO | Mermaid (5,5 MB) se carga siempre, haya o no diagramas. → Carga bajo demanda: la ventana está lista en 0,5 s (antes 1,6 s). |
+| D44 | SIN VERIFICAR | El `.deb` no declara `libstdc++6` ni `libgcc-s1`, que ya no incluye. → Declaradas; falta instalar el .deb. |
+| D45 | SIN VERIFICAR | Compilación no reproducible: versiones sin fijar, `appimagetool` sin verificar, permisos de escritura en toda la CI. → versiones.txt, appimagetool 1.9.1 con SHA-256 y permisos mínimos; la publicación se probará con la próxima etiqueta. |
+| D46 | VERIFICADO | `TERCEROS.md` no incluye los textos de las licencias. → Textos en packaging/licencias, incluidos en el .deb. |
+| D47 | VERIFICADO | README y `shell.html` dicen que un documento no hace peticiones de red; las imágenes remotas sí las hacen (D5). → Corregido. |
 
 ## Historial
 
@@ -133,3 +134,23 @@ en Linux sin ventana salvo D44–D47 (por lectura).
   libstdc++ ni libgcc_s, `--version` da 2.0.2, la ventana sigue en marcha a
   los 10 s sin error GLX, y exporta PDF y Word. El AppImage también sigue en
   marcha a los 10 s. Falta que el autor vea la ventana y la use.
+
+### 2026-12-23 — Análisis, correcciones y editor integrado
+
+- Análisis completo con casos reproducidos (D16–D47) y corrección de todos, a
+  petición del autor («hasta obtener un software mejorado y optimizado»).
+- Nuevo editor (`lectormd/editor.py`): Ctrl+E, vista previa incremental,
+  guardado atómico con la codificación original (`lectormd/archivos.py`), avisos
+  de cambios sin guardar y de cambios hechos por otros programas.
+- Además: documentos recientes, volver atrás, ajustes recordados y direcciones
+  web sueltas como enlaces.
+- Medidas: tabla de 600 filas a Word, de 122 s a menos de 2 s; ventana lista en
+  0,5 s; desplazamiento con 4000 encabezados, de 10 ms a 0,02 ms por evento.
+- 103 pruebas automáticas y 2768 documentos mutados al azar sin fallos.
+- Estado: `VERIFICADO` lo que cubren las pruebas; `SIN VERIFICAR` la ventana
+  real (editor, menús), el .docx en Word y todo lo de Windows.
+- Procedimiento: abrir `DEMO.md`, pulsar Ctrl+E, escribir, guardar con Ctrl+S,
+  cerrar con cambios sin guardar; exportar a Word y revisar las fórmulas.
+- Desvíos: regla 5 («una tarea por vez»): las correcciones de la ventana y el
+  editor van en un mismo commit porque tocan las mismas funciones de `app.py`.
+- Pendientes: D1, D3, D4, D6, D7, D9–D12, D14, D15 y notas al pie (`[^1]`).
