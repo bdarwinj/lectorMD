@@ -5,7 +5,7 @@ un documento con un bloque de un color inconfundible y se busca ese color en
 una captura de la ventana.
 
 Uso:  python packaging/linux/comprobar_ventana.py dist/lectormd/lectormd [segundos]
-Necesita X11 (o xvfb-run) y los programas xwininfo y xwd (paquete x11-apps).
+Necesita X11 (o xvfb-run) y los programas xwininfo (x11-utils) y xwd (x11-apps).
 """
 
 import os

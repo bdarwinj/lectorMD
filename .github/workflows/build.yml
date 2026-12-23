@@ -73,7 +73,7 @@ jobs:
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
             libxcb-xkb1 libegl1 libgl1 libnss3 libxcomposite1 libxdamage1 \
             libxrandr2 libxtst6 libxkbfile1 libasound2 libfontconfig1 file \
-            xvfb xauth x11-apps libgl1-mesa-dri
+            xvfb xauth x11-apps x11-utils libgl1-mesa-dri
 
       - name: Dependencias de Python
         run: pip install -r requirements-build.txt
