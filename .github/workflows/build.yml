@@ -73,7 +73,7 @@ jobs:
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
             libxcb-xkb1 libegl1 libgl1 libnss3 libxcomposite1 libxdamage1 \
             libxrandr2 libxtst6 libxkbfile1 libasound2 libfontconfig1 file \
-            xvfb xauth libgl1-mesa-dri
+            xvfb xauth x11-apps libgl1-mesa-dri
 
       - name: Dependencias de Python
         run: pip install -r requirements-build.txt
@@ -91,14 +91,13 @@ jobs:
             DEMO.md --pdf demo.pdf --docx demo.docx
           test -s demo.pdf && test -s demo.docx
 
-      - name: Prueba de humo (la ventana real se abre y no se cae)
+      - name: Prueba de humo (la ventana real muestra el documento)
         timeout-minutes: 3
         run: |
-          # Sin esto pasó desapercibido el fallo de GLX de la 2.0.1: exportar
-          # no usa ni X11 ni la GPU. Seguir viva a los 20 s (124) es lo correcto.
-          CODIGO=0
-          timeout 20 xvfb-run -a ./dist/lectormd/lectormd DEMO.md || CODIGO=$?
-          test "$CODIGO" -eq 124
+          # Exportar no usa ni X11 ni la GPU, y que la ventana siga abierta no
+          # basta: la 2.1.0 se abría en blanco. Se mira lo que se pinta.
+          xvfb-run -a -s "-screen 0 1280x900x24" \
+            python packaging/linux/comprobar_ventana.py dist/lectormd/lectormd 60
 
       - uses: actions/upload-artifact@v7
         with:

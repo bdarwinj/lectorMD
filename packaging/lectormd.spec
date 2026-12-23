@@ -88,11 +88,22 @@ MODULOS_QT_SOBRANTES = {
     "Bluetooth", "Nfc", "Help", "Designer", "DesignerComponents", "UiTools",
 }
 IDIOMAS = ("en", "en-US", "es", "es-419")
-# En Linux se usan las del sistema: la CI compila en Ubuntu 22.04 y su
-# libstdc++ es más vieja que la que necesitan los drivers Mesa de sistemas
-# más nuevos (Ubuntu 24.04, Zorin 18). Con la del paquete, GLX no arranca y
-# la ventana aborta. Cualquier distro soportada trae una igual o más nueva.
-BIBLIOTECAS_DEL_SISTEMA = () if ES_WINDOWS else ("libstdc++.so.6", "libgcc_s.so.1")
+# En Linux estas se usan del sistema. La CI compila en Ubuntu 22.04 y sus
+# versiones chocan con las piezas de sistemas más nuevos (Ubuntu 24.04, Zorin 18):
+#   - libstdc++ y libgcc: los drivers Mesa no cargan y la ventana aborta (2.0.1).
+#   - libgbm y libexpat, parte de Mesa: el documento queda en blanco (2.1.0).
+#   - fontconfig y freetype: no aprovechan la caché de fuentes del sistema y
+#     el arranque pasa de 2 a 7 segundos.
+#   - GLib y lo que carga: los módulos de gvfs del sistema no funcionan.
+# Todas mantienen la compatibilidad hacia atrás: vale una igual o más nueva.
+BIBLIOTECAS_DEL_SISTEMA = () if ES_WINDOWS else (
+    "libstdc++.so.6", "libgcc_s.so.1",
+    "libgbm.so.1", "libdrm.so.2", "libexpat.so.1",
+    "libfontconfig.so.1", "libfreetype.so.6",
+    "libglib-2.0.so.0", "libgobject-2.0.so.0", "libgio-2.0.so.0",
+    "libgmodule-2.0.so.0", "libgthread-2.0.so.0",
+    "libmount.so.1", "libblkid.so.1", "libselinux.so.1", "libpcre2-8.so.0",
+)
 _LIB_QT = re.compile(r"^(?:lib)?Qt6([A-Za-z0-9]+?)(?:\.so(?:\.\d+)*|\.dll)$")
 
 

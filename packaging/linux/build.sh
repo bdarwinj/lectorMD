@@ -78,7 +78,7 @@ Priority: optional
 Architecture: $ARCH_DEB
 Maintainer: $MANTENEDOR
 Installed-Size: $(du -sk "$DEB" | cut -f1)
-Depends: libstdc++6, libgcc-s1, libnss3, libxkbcommon-x11-0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xkb1, libxkbfile1, libgbm1, libegl1, libfontconfig1, libdbus-1-3, libxcomposite1, libxdamage1, libxrandr2, libxtst6, libasound2t64 | libasound2
+Depends: libstdc++6, libgcc-s1, libnss3, libxkbcommon-x11-0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xkb1, libxkbfile1, libgbm1, libegl1, libfontconfig1, libfreetype6, libexpat1, libglib2.0-0t64 | libglib2.0-0, libdbus-1-3, libxcomposite1, libxdamage1, libxrandr2, libxtst6, libasound2t64 | libasound2
 Description: Visor de Markdown con exportación a PDF y Word
  Muestra archivos Markdown maquetados, con índice navegable, resaltado de
  código, diagramas Mermaid y fórmulas LaTeX, y los exporta a PDF o a
