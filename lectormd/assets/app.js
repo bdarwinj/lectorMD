@@ -314,6 +314,52 @@
     });
   }
 
+  /* ------------------------------------------------- pintar el cuerpo
+     Al editar solo se sustituyen los bloques que cambiaron: en documentos
+     largos es mucho más rápido, y las imágenes y diagramas no parpadean. */
+  let fuentes = null;   // HTML original de cada bloque que hay en pantalla
+
+  function ponerCuerpo(html, editando) {
+    const articulo = $(".contenido");
+    if (!editando) {
+      fuentes = null;
+      articulo.innerHTML = html;
+      return;
+    }
+    const molde = document.createElement("template");
+    molde.innerHTML = html;
+    const nuevos = Array.from(molde.content.childNodes);
+    // El número de línea cambia al insertar texto más arriba: se compara sin él.
+    const lineas = nuevos.map((n) => {
+      const el = n.nodeType === 1 && (n.matches("[data-linea]") ? n : n.querySelector("[data-linea]"));
+      const linea = el ? el.dataset.linea : null;
+      if (el) el.removeAttribute("data-linea");
+      return linea;
+    });
+    const textos = nuevos.map((n) => (n.nodeType === 1 ? n.outerHTML : n.nodeType + (n.data || "")));
+    const viejos = Array.from(articulo.childNodes);
+
+    let ini = 0;
+    let fin = 0;
+    if (fuentes && fuentes.length === viejos.length) {
+      const comun = Math.min(textos.length, fuentes.length);
+      while (ini < comun && textos[ini] === fuentes[ini]) ini++;
+      while (fin < comun - ini && textos[textos.length - 1 - fin] === fuentes[fuentes.length - 1 - fin]) fin++;
+    }
+    const siguiente = viejos[viejos.length - fin] || null;
+    viejos.slice(ini, viejos.length - fin).forEach((n) => n.remove());
+    const trozo = document.createDocumentFragment();
+    trozo.append(...nuevos.slice(ini, nuevos.length - fin));
+    articulo.insertBefore(trozo, siguiente);
+    fuentes = textos;
+
+    articulo.childNodes.forEach((n, i) => {
+      if (lineas[i] === null) return;
+      const el = n.matches(".caja-tabla") ? n.firstElementChild : n;
+      if (el.dataset.linea !== lineas[i]) el.dataset.linea = lineas[i];
+    });
+  }
+
   /* ------------------------------------------------------- API para Python */
   let temaPrevio = null;
 
@@ -325,7 +371,7 @@
     cargar(datos) {
       $("#_ui_vacio").style.display = "none";
       $("#_ui_cabecera").style.display = "";
-      $(".contenido").innerHTML = datos.cuerpo;
+      ponerCuerpo(datos.cuerpo, datos.editando);
       $("#_ui_titulo").textContent = datos.titulo || "";
       $("#_ui_cabecera > a").id = datos.idTitulo || "_ui_ancla";
 
@@ -350,8 +396,12 @@
       });
 
       const idx = $("#_ui_indice");
-      idx.innerHTML = "";
-      if (datos.indice && datos.indice.length > 1) {
+      const clave = JSON.stringify(datos.indice);
+      const conIndice = datos.indice.length > 1;
+      if (idx.dataset.clave !== clave) idx.innerHTML = "";
+      if (conIndice && idx.dataset.clave === clave) {
+        if (document.body.dataset.indice !== "cerrado") document.body.dataset.indice = "visible";
+      } else if (conIndice) {
         const h2 = document.createElement("h2");
         h2.dataset.texto = "Contenido";
         const ul = document.createElement("ul");
@@ -371,6 +421,8 @@
       } else {
         if (document.body.dataset.indice !== "cerrado") document.body.dataset.indice = "oculto";
       }
+
+      idx.dataset.clave = clave;
 
       ponerAnclas();
       activarCopiar();

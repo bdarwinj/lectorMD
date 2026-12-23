@@ -800,6 +800,7 @@ class Ventana(QMainWindow):
             "palabras": doc.palabras,
             "minutos": doc.minutos,
             "conservarScroll": conservar_scroll,
+            "editando": self._editando(),
             "ancla": (renderer.resolver_ancla(doc.ids, ancla) or "") if ancla else "",
             "posicion": posicion,
         }
@@ -902,7 +903,12 @@ class Ventana(QMainWindow):
         texto = self.editor.texto()
         if self.ruta and texto != self.texto:
             self.texto = texto
+            inicio = time.perf_counter()
             self._mostrar(conservar_scroll=True)
+            # En documentos muy largos se espera a una pausa más clara al
+            # escribir, para que convertirlos no entorpezca el teclado.
+            coste = (time.perf_counter() - inicio) * 1000
+            self.vista_previa.setInterval(int(min(2000, max(300, 3 * coste))))
 
     def _sincronizar_scroll(self) -> None:
         if self._editando() and not self.ocupado:

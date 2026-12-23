@@ -117,3 +117,38 @@ def test_formato(qt):
     assert ed.texto() == "[hola]()"
     ed.undo()
     assert ed.texto() == "hola"
+
+
+def test_solo_se_repintan_los_bloques_cambiados(banco):
+    tabla = "|a|\n|-|\n|b|\n\n"
+    banco.abrir("# T\n\nuno\n\ndos\n\n" + tabla + "- x\n\n$z$\n\n```mermaid\ngraph LR\nA-->B\n```\n\nfin\n")
+    v = banco.v
+    v.a_editar.setChecked(True)
+    banco.hasta(lambda: banco.js("document.querySelectorAll('.mermaid svg').length") == 1)
+    banco.js("document.querySelectorAll('.contenido > *').forEach(e => e.marca = 1)")
+
+    def cambiar(antes, despues):
+        v.editor.actualizar(v.editor.texto().replace(antes, despues))
+        v._refrescar_vista()
+        return banco.js("[...document.querySelectorAll('.contenido > *')].filter(e => !e.marca).length")
+
+    assert cambiar("dos\n", "dos\n\nnuevo\n\notro\n") == 2
+    # Los números de línea se corrigen aunque el bloque no se repinte.
+    assert banco.js("document.querySelector('.contenido table').dataset.linea") == "10"
+    # El resultado es el mismo que pintándolo de cero.
+    visible = "document.querySelector('.contenido').innerText"
+    incremental = banco.js(visible)
+    v.a_editar.setChecked(False)
+    banco.pausa(0.3)
+    assert banco.js(visible) == incremental
+
+
+def test_deshacer_deja_de_estar_modificado(banco):
+    banco.abrir("# Uno")
+    v = banco.v
+    v.a_editar.setChecked(True)
+    al_final(v.editor)
+    v.editor.insertPlainText("x")
+    assert v.isWindowModified()
+    v.editor.undo()
+    assert not v.isWindowModified() and not v.a_guardar.isEnabled()

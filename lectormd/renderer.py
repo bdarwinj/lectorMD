@@ -11,6 +11,7 @@ import html
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 from urllib.parse import unquote
 
 import yaml
@@ -318,18 +319,22 @@ def _marcar_tareas(state) -> None:
 _FORMATEADOR = HtmlFormatter(nowrap=False, cssclass="hl")
 
 
-def _resaltar(codigo: str, lenguaje: str, _attrs) -> str:
-    """Resalta un bloque con Pygments y le añade cabecera con copiar."""
+@lru_cache(maxsize=4096)
+def _colorear(codigo: str, lenguaje: str) -> str:
+    """HTML del código. Se guarda: al editar, casi ningún bloque cambia."""
     try:
         # Sin etiqueta no se adivina el lenguaje: es lento y suele fallar.
         lexer = get_lexer_by_name(lenguaje, stripnl=False) if lenguaje else None
     except ClassNotFound:
         lexer = None
     if lexer is None:
-        cuerpo = f"<pre><code>{html.escape(codigo)}</code></pre>"
-    else:
-        cuerpo = pyg_highlight(codigo, lexer, _FORMATEADOR)
-    return _envolver_codigo(cuerpo, lenguaje or "texto", codigo)
+        return f"<pre><code>{html.escape(codigo)}</code></pre>"
+    return pyg_highlight(codigo, lexer, _FORMATEADOR)
+
+
+def _resaltar(codigo: str, lenguaje: str, _attrs) -> str:
+    """Resalta un bloque con Pygments y le añade cabecera con copiar."""
+    return _envolver_codigo(_colorear(codigo, lenguaje), lenguaje or "texto", codigo)
 
 
 def _envolver_codigo(cuerpo: str, etiqueta: str, crudo: str) -> str:
