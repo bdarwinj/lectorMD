@@ -446,12 +446,12 @@ def _convertir_avisos(htm: str) -> str:
     """Transforma las citas > [!NOTE] en tarjetas de aviso."""
 
     def reemplazo(m: re.Match) -> str:
-        tipo = m.group(1).lower()
+        tipo = m.group(2).lower()
         etiqueta, clase = AVISOS[tipo]
-        return f'<blockquote class="aviso aviso-{clase}"><p class="aviso-titulo">{etiqueta}</p>\n<p>'
+        return f'<blockquote{m.group(1)} class="aviso aviso-{clase}"><p class="aviso-titulo">{etiqueta}</p>\n<p>'
 
     patron = re.compile(
-        r"<blockquote>\s*<p>\s*\[!(" + "|".join(AVISOS) + r")\]\s*(?:<br\s*/?>)?\s*",
+        r"<blockquote([^>]*)>\s*<p>\s*\[!(" + "|".join(AVISOS) + r")\]\s*(?:<br\s*/?>)?\s*",
         re.IGNORECASE,
     )
     return patron.sub(reemplazo, htm)
@@ -512,9 +512,18 @@ def analizar(texto: str) -> Analisis:
     return Analisis(meta, tokens, indice, titulo, env, cuerpo_md, id_titulo, ids)
 
 
-def renderizar(texto: str) -> Documento:
-    """Convierte texto Markdown en un Documento listo para mostrar."""
+def renderizar(texto: str, lineas: bool = False) -> Documento:
+    """Convierte texto Markdown en un Documento listo para mostrar.
+
+    Con lineas=True cada bloque lleva la línea del original de la que sale,
+    para que el editor y la vista previa se desplacen a la vez.
+    """
     a = analizar(texto)
+    if lineas:
+        cabecera = texto[: len(texto) - len(a.fuente)].count("\n")
+        for tok in a.tokens:
+            if tok.level == 0 and tok.map and tok.nesting >= 0:
+                tok.attrSet("data-linea", str(tok.map[0] + cabecera))
     htm = _MD.renderer.render(a.tokens, _MD.options, a.env)
     htm = _convertir_avisos(htm)
 

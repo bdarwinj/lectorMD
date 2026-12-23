@@ -9,6 +9,7 @@ Uso:  lectormd [archivo.md ...]
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -38,8 +39,20 @@ def _preparar_entorno() -> None:
 _preparar_entorno()
 
 # QtWebEngineWidgets debe importarse antes de crear la QApplication.
-from PySide6.QtCore import QEvent, QMarginsF, QObject, QSize, Qt, QTimer, QUrl, Signal  # noqa: E402
-from PySide6.QtCore import QFileSystemWatcher  # noqa: E402
+from PySide6.QtCore import (  # noqa: E402
+    QEvent,
+    QFileSystemWatcher,
+    QLibraryInfo,
+    QMarginsF,
+    QObject,
+    QSettings,
+    QSize,
+    Qt,
+    QTimer,
+    QTranslator,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import (  # noqa: E402
     QAction,
     QActionGroup,
@@ -57,6 +70,7 @@ from PySide6.QtWebEngineCore import (  # noqa: E402
     QWebEnginePage,
     QWebEngineProfile,
     QWebEngineSettings,
+    QWebEngineUrlRequestInterceptor,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -69,17 +83,24 @@ from PySide6.QtWidgets import (  # noqa: E402
     QMenu,
     QMessageBox,
     QSizePolicy,
+    QSplitter,
     QToolBar,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from lectormd import exportar, renderer, rutas  # noqa: E402
+from lectormd import archivos, exportar, renderer, rutas  # noqa: E402
+from lectormd.editor import Editor  # noqa: E402
 from lectormd.iconos import icono  # noqa: E402
 
 EXTENSIONES = (".md", ".markdown", ".mdown", ".mkd", ".mkdn")
 FILTRO_MD = "Markdown (*.md *.markdown *.mdown *.mkd *.mkdn);;Todos los archivos (*)"
+# Lo que se abre directamente al pulsar un enlace local. Todo lo demás podría
+# ejecutar algo (.exe, .desktop, .bat…): se muestra su carpeta y decide el usuario.
+ABRIR_DIRECTO = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".txt", ".docx", ".xlsx",
+                 ".pptx", ".odt", ".ods", ".odp", ".mp3", ".mp4", ".webm", ".ogg", ".wav"}
+MAX_RECIENTES = 10
 DEPURAR = bool(os.environ.get("LECTORMD_DEBUG"))
 
 # Los mismos colores que las variables de style.css, para que la barra de
@@ -136,6 +157,16 @@ QMenu::item {{ padding: 6px 26px 6px 12px; border-radius: 5px; }}
 QMenu::item:selected {{ background: {acento_suave}; color: {acento}; }}
 QMenu::item:disabled {{ color: {tenue}; }}
 QMenu::separator {{ height: 1px; background: {borde}; margin: 4px 8px; }}
+QPlainTextEdit {{
+    background: {alt}; color: {texto}; border: 0; border-right: 1px solid {borde};
+    selection-background-color: {acento}; selection-color: {alt};
+}}
+QScrollBar:vertical {{ background: {alt}; width: 11px; margin: 0; }}
+QScrollBar::handle:vertical {{ background: {borde}; border-radius: 4px; min-height: 30px; margin: 2px; }}
+QScrollBar::handle:vertical:hover {{ background: {tenue}; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
+QSplitter::handle {{ background: {borde}; }}
 QToolTip {{
     background: {texto}; color: {fondo}; border: 0;
     padding: 4px 8px; border-radius: 5px;
@@ -143,18 +174,35 @@ QToolTip {{
 """
 
 # src/href relativos: se reescriben a file:// para que carguen las imágenes.
-_ABSOLUTAS = re.compile(r"^(?:[a-z][a-z0-9+.-]*:|//|#)", re.IGNORECASE)
+# El esquema tiene dos letras o más: «C:» es una unidad de Windows.
+_ABSOLUTAS = re.compile(r"^(?:[a-z][a-z0-9+.-]+:|#)", re.IGNORECASE)
+_ETIQUETA = re.compile(r"<[a-zA-Z][^<>]*>")
+_ATRIBUTO = re.compile(r"""(\s(src|href)\s*=\s*)("[^"]*"|'[^']*')""", re.IGNORECASE)
 
 
 def _absolutizar(htm: str, carpeta: Path) -> str:
+    """Solo toca atributos de etiquetas reales, nunca el texto ni el código."""
+
     def arreglar(m: re.Match) -> str:
-        attr, comilla, valor = m.group(1), m.group(2), m.group(3)
+        valor = html.unescape(m.group(3)[1:-1]).strip()
+        if valor.startswith(("//", "\\\\")):
+            # Otro equipo de la red: en Windows, solo con mostrar la imagen se
+            # le enviarían las credenciales del usuario.
+            return f'{m.group(1)}""'
         if not valor or _ABSOLUTAS.match(valor):
             return m.group(0)
-        destino = (carpeta / unquote(valor)).resolve()
-        return f"{attr}={comilla}{QUrl.fromLocalFile(str(destino)).toString()}{comilla}"
+        camino, _, fragmento = valor.partition("#")
+        url = QUrl.fromLocalFile(os.path.abspath(carpeta / unquote(camino.split("?", 1)[0])))
+        if fragmento:
+            url.setFragment(unquote(fragmento))
+        return f'{m.group(1)}"{html.escape(url.toString(QUrl.ComponentFormattingOption.FullyEncoded))}"'
 
-    return re.sub(r'\b(src|href)=(["\'])([^"\']*)\2', arreglar, htm)
+    return _ETIQUETA.sub(lambda e: _ATRIBUTO.sub(arreglar, e.group(0)), htm)
+
+
+def ajustes() -> QSettings:
+    """Preferencias del usuario (~/.config/lectorMD o %APPDATA%\\lectorMD)."""
+    return QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, NOMBRE, NOMBRE)
 
 
 def _permisos_normales(ruta: Path) -> None:
@@ -173,30 +221,52 @@ def _permisos_normales(ruta: Path) -> None:
 # Motor web
 # --------------------------------------------------------------------------
 
-class Pagina(QWebEnginePage):
-    """Decide qué pasa con cada enlace del documento."""
+class Filtro(QWebEngineUrlRequestInterceptor):
+    """Impide peticiones a la red que el usuario no quiere hacer."""
 
-    abrir_md = Signal(str)
+    def __init__(self, padre=None):
+        super().__init__(padre)
+        self.remotas = True
+
+    def interceptRequest(self, info):  # noqa: N802
+        url = info.requestUrl()
+        if url.isLocalFile():
+            info.block(bool(url.host()))
+        elif url.scheme() in ("http", "https"):
+            info.block(not self.remotas)
+
+
+class Pagina(QWebEnginePage):
+    """No navega nunca: los enlaces pulsados se los pasa a la ventana."""
+
+    enlace = Signal(QUrl)
 
     def __init__(self, perfil: QWebEngineProfile, shell: Path, padre=None):
         super().__init__(perfil, padre)
         self.shell = shell
+        self.newWindowRequested.connect(self._ventana_nueva)
+
+        # El catálogo español que trae Qt WebEngine no cubre estos textos.
+        accion = QWebEnginePage.WebAction
+        for cual, texto in ((accion.Copy, "Copiar"), (accion.SelectAll, "Seleccionar todo"),
+                            (accion.CopyLinkToClipboard, "Copiar dirección del enlace"),
+                            (accion.CopyImageToClipboard, "Copiar imagen"),
+                            (accion.CopyImageUrlToClipboard, "Copiar dirección de la imagen")):
+            self.action(cual).setText(texto)
+
+    def _ventana_nueva(self, peticion) -> None:
+        if peticion.isUserInitiated():  # <a target="_blank">
+            self.enlace.emit(peticion.requestedUrl())
 
     def acceptNavigationRequest(self, url: QUrl, tipo, principal: bool) -> bool:  # noqa: N802
-        if url.scheme() in ("http", "https", "mailto"):
-            QDesktopServices.openUrl(url)
-            return False
-        if url.isLocalFile():
-            ruta = Path(url.toLocalFile())
-            if ruta == self.shell:
-                return True
-            if ruta.suffix.lower() in EXTENSIONES:
-                self.abrir_md.emit(str(ruta))
-                return False
-            # Otro archivo local (un PDF, una imagen…): lo abre el sistema.
-            if tipo == QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
-                QDesktopServices.openUrl(url)
-            return False
+        clic = tipo == QWebEnginePage.NavigationType.NavigationTypeLinkClicked
+        if url.isLocalFile() and Path(url.toLocalFile()) == self.shell:
+            # La carga inicial y los saltos a una sección (#…).
+            return url.hasFragment() if clic else self.url().isEmpty()
+        # Sin clic no se abre nada: un documento puede llevar un
+        # <meta http-equiv="refresh"> que dispararía el navegador él solo.
+        if clic:
+            self.enlace.emit(url)
         return False
 
     def javaScriptConsoleMessage(self, nivel, mensaje, linea, fuente):  # noqa: N802
@@ -279,14 +349,29 @@ class _Senales(QObject):
 # --------------------------------------------------------------------------
 
 class Ventana(QMainWindow):
-    def __init__(self, ruta: Path | None = None):
+    def __init__(self, ruta: Path | None = None, terminal: bool = False):
         super().__init__()
+        self.terminal = terminal         # exportación sin ventana: sin diálogos
+        self.error_carga = ""
         self.ruta: Path | None = None
-        self.texto = ""
+        self.texto = ""                  # lo que se ve (y se exporta)
+        self.en_disco = ""               # lo último leído o guardado
+        self.editor_lleno = False        # el editor contiene este documento
+        self.formato = archivos.Formato()
+        self.ids: list[str] = []
+        self.anteriores: list[tuple[Path, float]] = []
+        self.cerrada = False
+        self.en_espera = None            # qué hacer al acabar una exportación
+        self.instantanea: tuple[str, Path] | None = None
         self.listo = False
         self.pendiente = ruta
+        self.ajustes = ajustes()
         self.modo_tema = "auto"
         self.fuente = "sans"
+        self.zoom = 1.0
+        self.remotas = self.ajustes.value("imagenes_remotas", True, type=bool)
+        if not terminal:
+            self._leer_ajustes()
         self.ocupado = False
         self.tras_exportar = None  # modo terminal: callable(ok, detalle)
         self.senales = _Senales()
@@ -296,12 +381,17 @@ class Ventana(QMainWindow):
         self.setWindowTitle(NOMBRE)
         self.setWindowIcon(QIcon(str(rutas.assets() / "lectormd.svg")))
         self.resize(1140, 840)
+        geometria = None if terminal else self.ajustes.value("geometria")
+        if geometria:
+            self.restoreGeometry(geometria)
         self.setMinimumSize(460, 360)
 
         self.vigilante = QFileSystemWatcher(self)
         self.vigilante.fileChanged.connect(self._archivo_cambio)
         self.recarga = QTimer(self, singleShot=True, interval=180)
-        self.recarga.timeout.connect(lambda: self.recargar(conservar_scroll=True))
+        self.recarga.timeout.connect(self._releer)
+        self.vista_previa = QTimer(self, singleShot=True, interval=300)
+        self.vista_previa.timeout.connect(self._refrescar_vista)
 
         self._construir()
         self._acciones()
@@ -313,6 +403,9 @@ class Ventana(QMainWindow):
     def _construir(self) -> None:
         # --- motor web: perfil sin disco (ni caché ni cookies persistentes)
         self.perfil = QWebEngineProfile(self)
+        self.filtro = Filtro(self)
+        self.filtro.remotas = self.remotas
+        self.perfil.setUrlRequestInterceptor(self.filtro)
         self.pagina = Pagina(self.perfil, self.shell, self)
         ajustes = self.pagina.settings()
         ajustes.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)
@@ -320,7 +413,7 @@ class Ventana(QMainWindow):
         ajustes.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True)
         ajustes.setAttribute(QWebEngineSettings.WebAttribute.PluginsEnabled, False)
         ajustes.setAttribute(QWebEngineSettings.WebAttribute.PdfViewerEnabled, False)
-        self.pagina.abrir_md.connect(lambda r: self.abrir(Path(r)))
+        self.pagina.enlace.connect(self._abrir_enlace)
         self.pagina.loadFinished.connect(self._shell_cargado)
         self.pagina.pdfPrintingFinished.connect(self._pdf_listo)
         self.pagina.findTextFinished.connect(self._resultado_busqueda)
@@ -343,10 +436,27 @@ class Ventana(QMainWindow):
         self.a_abrir.triggered.connect(self.elegir_archivo)
         barra.addAction(self.a_abrir)
 
+        self.a_atras = QAction("Atrás", self, enabled=False,
+                               shortcuts=[QKeySequence("Alt+Left"), QKeySequence(Qt.Key.Key_Back)],
+                               toolTip="Volver al documento anterior  (Alt+←)")
+        self.a_atras.triggered.connect(self.atras)
+        barra.addAction(self.a_atras)
+
         self.a_indice = QAction("Índice", self, checkable=True, checked=True,
                                 shortcut=QKeySequence("F9"), toolTip="Mostrar u ocultar el índice  (F9)")
         self.a_indice.toggled.connect(lambda v: self._js(f"lector.indice({json.dumps(v)})"))
         barra.addAction(self.a_indice)
+
+        self.a_editar = QAction("Editar", self, checkable=True, shortcut=QKeySequence("Ctrl+E"),
+                                toolTip="Editar el documento  (Ctrl+E)")
+        self.a_editar.toggled.connect(self._mostrar_editor)
+        barra.addAction(self.a_editar)
+        self.a_guardar = QAction("Guardar", self, enabled=False, shortcut=QKeySequence.StandardKey.Save,
+                                 toolTip="Guardar los cambios  (Ctrl+S)")
+        self.a_guardar.triggered.connect(lambda: self.guardar())
+        barra.addAction(self.a_guardar)
+        self.a_guardar_como = QAction("Guardar como…", self, shortcut=QKeySequence("Ctrl+Shift+S"))
+        self.a_guardar_como.triggered.connect(lambda: self.guardar_como())
 
         # Título centrado: dos espaciadores elásticos a los lados.
         barra.addWidget(self._espaciador())
@@ -400,7 +510,7 @@ class Ventana(QMainWindow):
         lb.setSpacing(4)
         self.e_buscar = QLineEdit(placeholderText="Buscar en el documento", clearButtonEnabled=True)
         self.e_buscar.setMaximumWidth(360)
-        self.e_buscar.textChanged.connect(lambda _: self._buscar())
+        self.e_buscar.textChanged.connect(lambda _: self._buscar(seguir=False))
         self.e_buscar.returnPressed.connect(lambda: self._buscar())
         self.l_coincidencias = QLabel("", objectName="coincidencias")
         self.b_anterior = QToolButton(self, toolTip="Anterior  (Mayús+F3)")
@@ -417,12 +527,23 @@ class Ventana(QMainWindow):
         lb.addWidget(self.b_cerrar_busqueda)
         self.busqueda.hide()
 
+        self.editor = Editor(self)
+        self.editor.hide()
+        self.editor.textChanged.connect(self._texto_editado)
+        self.editor.verticalScrollBar().valueChanged.connect(lambda _: self._sincronizar_scroll())
+        self.divisor = QSplitter(Qt.Orientation.Horizontal, self)
+        self.divisor.setChildrenCollapsible(False)
+        self.divisor.setHandleWidth(1)
+        self.divisor.addWidget(self.editor)
+        self.divisor.addWidget(self.visor)
+        self.divisor.setSizes([500, 500])
+
         raiz = QWidget(self, objectName="raiz")
         lr = QVBoxLayout(raiz)
         lr.setContentsMargins(0, 0, 0, 0)
         lr.setSpacing(0)
         lr.addWidget(self.busqueda)
-        lr.addWidget(self.visor, 1)
+        lr.addWidget(self.divisor, 1)
         self.setCentralWidget(raiz)
         self._habilitar_documento(False)
 
@@ -435,10 +556,17 @@ class Ventana(QMainWindow):
     def _menu_principal(self) -> QMenu:
         menu = QMenu(self)
 
+        self.m_recientes = QMenu("Abrir reciente", self)
+        self.m_recientes.aboutToShow.connect(self._llenar_recientes)
+        menu.addMenu(self.m_recientes)
+        menu.addAction(self.a_guardar)
+        menu.addAction(self.a_guardar_como)
+        menu.addSeparator()
+
         grupo_tema = QActionGroup(self)
         self.acciones_tema = {}
         for clave, texto in (("auto", "Tema del sistema"), ("claro", "Tema claro"), ("oscuro", "Tema oscuro")):
-            a = QAction(texto, self, checkable=True, checked=(clave == "auto"))
+            a = QAction(texto, self, checkable=True, checked=(clave == self.modo_tema))
             a.triggered.connect(lambda _=False, c=clave: self._set_tema(c))
             grupo_tema.addAction(a)
             menu.addAction(a)
@@ -447,7 +575,7 @@ class Ventana(QMainWindow):
 
         grupo_fuente = QActionGroup(self)
         for clave, texto in (("sans", "Tipografía sans"), ("serif", "Tipografía serif")):
-            a = QAction(texto, self, checkable=True, checked=(clave == "sans"))
+            a = QAction(texto, self, checkable=True, checked=(clave == self.fuente))
             a.triggered.connect(lambda _=False, c=clave: self._set_fuente(c))
             grupo_fuente.addAction(a)
             menu.addAction(a)
@@ -465,8 +593,11 @@ class Ventana(QMainWindow):
             self.addAction(a)
         menu.addSeparator()
 
+        a_remotas = QAction("Cargar imágenes de internet", self, checkable=True, checked=self.remotas)
+        a_remotas.toggled.connect(self._set_remotas)
+        menu.addAction(a_remotas)
         self.a_recargar = QAction("Recargar", self, shortcuts=[QKeySequence("Ctrl+R"), QKeySequence("F5")])
-        self.a_recargar.triggered.connect(lambda: self.recargar())
+        self.a_recargar.triggered.connect(self.recargar)
         menu.addAction(self.a_recargar)
         a_acerca = QAction(f"Acerca de {NOMBRE}", self)
         a_acerca.triggered.connect(self._acerca)
@@ -483,17 +614,62 @@ class Ventana(QMainWindow):
             ("Ctrl+W", self.close),
             ("F3", lambda: self._buscar_desde_atajo(False)),
             ("Shift+F3", lambda: self._buscar_desde_atajo(True)),
-            ("Escape", lambda: self.a_buscar.setChecked(False)),
+            ("Escape", self._escape),
         ):
             a = QAction(self, shortcut=QKeySequence(atajo))
             a.triggered.connect(funcion)
             self.addAction(a)
-        for a in (self.a_pdf, self.a_docx, self.a_recargar):
+        for a in (self.a_pdf, self.a_docx, self.a_recargar, self.a_guardar_como):
             self.addAction(a)
 
     def _habilitar_documento(self, si: bool) -> None:
-        for w in (self.a_pdf, self.a_docx, self.a_buscar, self.a_recargar, self.b_exportar):
+        for w in (self.a_pdf, self.a_docx, self.a_recargar, self.b_exportar):
             w.setEnabled(si and not self.ocupado)
+        for w in (self.a_buscar, self.a_editar, self.a_guardar_como):
+            w.setEnabled(si)
+
+    def _escape(self) -> None:
+        self._js("lector.cerrarLupa()")
+        self.a_buscar.setChecked(False)
+
+    # ------------------------------------------------------------- ajustes
+    def _leer_ajustes(self) -> None:
+        tema, fuente = self.ajustes.value("tema"), self.ajustes.value("fuente")
+        self.modo_tema = tema if tema in ("auto", "claro", "oscuro") else "auto"
+        self.fuente = fuente if fuente in ("sans", "serif") else "sans"
+        try:
+            self.zoom = min(3.0, max(0.4, float(self.ajustes.value("zoom", 1.0))))
+        except (TypeError, ValueError):
+            self.zoom = 1.0
+
+    def _set_remotas(self, si: bool) -> None:
+        self.remotas = self.filtro.remotas = si
+        self.ajustes.setValue("imagenes_remotas", si)
+        if self.ruta:
+            self._mostrar(conservar_scroll=True)
+
+    def _recientes(self) -> list[str]:
+        valor = self.ajustes.value("recientes") or []
+        return [valor] if isinstance(valor, str) else list(valor)
+
+    def _anotar_reciente(self, ruta: Path) -> None:
+        if self.terminal:
+            return
+        lista = [str(ruta), *(r for r in self._recientes() if r != str(ruta))]
+        self.ajustes.setValue("recientes", lista[:MAX_RECIENTES])
+
+    def _llenar_recientes(self) -> None:
+        self.m_recientes.clear()
+        lista = self._recientes()
+        for r in lista:
+            # En un menú, & marca la tecla de acceso: se escribe doble.
+            a = self.m_recientes.addAction(self._recortar(r, 70, izquierda=True).replace("&", "&&"))
+            a.triggered.connect(lambda _=False, ruta=r: self.abrir(Path(ruta)))
+        if not lista:
+            self.m_recientes.addAction("Ninguno todavía").setEnabled(False)
+            return
+        self.m_recientes.addSeparator()
+        self.m_recientes.addAction("Vaciar la lista").triggered.connect(lambda: self.ajustes.remove("recientes"))
 
     # --------------------------------------------------------------- tema
     def _tema_efectivo(self) -> str:
@@ -503,14 +679,21 @@ class Ventana(QMainWindow):
         return "oscuro" if esquema == Qt.ColorScheme.Dark else "claro"
 
     def _aplicar_tema(self) -> None:
+        if self.cerrada:
+            return
         tema = self._tema_efectivo()
         c = PALETAS[tema]
         self.setStyleSheet(QSS.format(**c))
         # El fondo del WebView antes de pintar evita un destello blanco.
-        self.pagina.setBackgroundColor(c["fondo"])
-        pintar = lambda n: icono(n, c["suave"], c["acento"])  # noqa: E731
+        if not self.ocupado:
+            self.pagina.setBackgroundColor(QColor(c["fondo"]))
+        pintar = lambda n: icono(n, c["suave"], c["acento"], apagado=c["borde"])  # noqa: E731
         self.a_abrir.setIcon(pintar("abrir"))
         self.a_indice.setIcon(pintar("indice"))
+        self.a_atras.setIcon(pintar("atras"))
+        self.a_editar.setIcon(pintar("editar"))
+        self.a_guardar.setIcon(pintar("guardar"))
+        self.editor.resaltador.colores(c)
         self.a_buscar.setIcon(pintar("buscar"))
         self.b_exportar.setIcon(pintar("exportar"))
         self.b_menu.setIcon(pintar("menu"))
@@ -523,15 +706,19 @@ class Ventana(QMainWindow):
 
     def _set_tema(self, modo: str) -> None:
         self.modo_tema = modo
+        self.ajustes.setValue("tema", modo)
         self._aplicar_tema()
 
     def _set_fuente(self, cual: str) -> None:
         self.fuente = cual
+        self.ajustes.setValue("fuente", cual)
         self._js(f"lector.fuente({json.dumps(cual)})")
 
     def _zoom(self, delta: float) -> None:
         z = 1.0 if delta == 0 else min(3.0, max(0.4, self.visor.zoomFactor() + delta))
+        self.zoom = z
         self.visor.setZoomFactor(z)
+        self.ajustes.setValue("zoom", z)
 
     # ------------------------------------------------------------ carga web
     def _js(self, codigo: str, cb=None) -> None:
@@ -546,6 +733,7 @@ class Ventana(QMainWindow):
         if not ok or self.listo:
             return
         self.listo = True
+        self.visor.setZoomFactor(self.zoom)
         self._js(f"lector.estilos({json.dumps(renderer.css_resaltado())})")
         self._js(f"lector.fuente({json.dumps(self.fuente)})")
         self._aplicar_tema()
@@ -554,44 +742,234 @@ class Ventana(QMainWindow):
             self.abrir(ruta)
 
     # ---------------------------------------------------------- documento
-    def abrir(self, ruta: Path, conservar_scroll: bool = False) -> None:
+    def _error(self, titulo: str, detalle: str) -> None:
+        if self.terminal:
+            self.error_carga = detalle.replace("\n\n", ": ")
+        else:
+            QMessageBox.warning(self, titulo, detalle)
+
+    def abrir(self, ruta: Path, ancla: str = "", posicion: float | None = None) -> bool:
+        """Abre un documento. Devuelve False si no se pudo o se canceló."""
         ruta = Path(ruta).expanduser()
         if not self.listo:
             self.pendiente = ruta
-            return
+            return False
+        if self.ocupado:
+            # Cambiar de documento a mitad de una exportación la estropearía.
+            self.en_espera = lambda: self.abrir(ruta, ancla, posicion)
+            return False
         try:
-            texto = ruta.read_text(encoding="utf-8", errors="replace")
+            # Primero se comprueba que se puede leer: no hay que preguntar por
+            # los cambios si al final no se va a abrir nada.
+            texto, formato = archivos.leer(ruta)
+            if self._hay_cambios():
+                if not self._confirmar_cambios():
+                    return False
+                texto, formato = archivos.leer(ruta)
         except OSError as e:
-            QMessageBox.warning(self, "No se pudo abrir", f"{ruta}\n\n{e.strerror or e}")
-            return
+            self._error("No se pudo abrir", f"{ruta}\n\n{e.strerror or e}")
+            return False
+        previa = self.ruta
+        self.ruta, self.formato = ruta.resolve(), formato
+        self.texto = self.en_disco = texto
+        self._llenar_editor()
+        if not self._mostrar(ancla=ancla, posicion=posicion):
+            self.ruta = previa if previa == self.ruta else None
+            self._habilitar_documento(self.ruta is not None)
+            return False
+        self._habilitar_documento(True)
+        self._vigilar(self.ruta)
+        self._anotar_reciente(self.ruta)
+        return True
 
-        doc = renderer.renderizar(texto)
-        titulo = doc.titulo or ruta.stem
-        cambio_archivo = ruta != self.ruta
-        self.ruta, self.texto = ruta.resolve(), texto
-
+    def _mostrar(self, conservar_scroll: bool = False, ancla: str = "", posicion: float | None = None) -> bool:
+        """Convierte self.texto y lo pinta en el visor."""
+        try:
+            doc = renderer.renderizar(self.texto, lineas=self.a_editar.isChecked())
+        except Exception as e:  # noqa: BLE001 — se informa en vez de quedarse mudo
+            self._error("No se pudo mostrar", f"{self.ruta}\n\n{type(e).__name__}: {e}")
+            return False
+        titulo = doc.titulo or self.ruta.stem
+        self.ids = doc.ids
         datos = {
             "cuerpo": _absolutizar(doc.cuerpo, self.ruta.parent),
             "indice": doc.indice,
-            "meta": {k: str(v) for k, v in doc.meta.items()},
+            "meta": doc.meta,
             "titulo": titulo,
+            "idTitulo": doc.id_titulo,
             "palabras": doc.palabras,
             "minutos": doc.minutos,
-            "conservarScroll": conservar_scroll and not cambio_archivo,
+            "conservarScroll": conservar_scroll,
+            "ancla": (renderer.resolver_ancla(doc.ids, ancla) or "") if ancla else "",
+            "posicion": posicion,
         }
         self._js(f"lector.cargar({json.dumps(datos)})")
 
         self.l_titulo.setText(self._recortar(titulo, 70))
         carpeta = str(self.ruta.parent)
         casa = str(Path.home())
-        if carpeta.startswith(casa):
+        if carpeta == casa or carpeta.startswith(casa + os.sep):
             carpeta = "~" + carpeta[len(casa):]
         self.l_subtitulo.setText(self._recortar(carpeta, 90, izquierda=True))
         self.l_subtitulo.setToolTip(str(self.ruta))
-        self.setWindowTitle(f"{titulo} — {NOMBRE}")
+        # Qt cambia [*] por un asterisco cuando hay cambios sin guardar.
+        self.setWindowTitle(f"{titulo.replace('[*]', '')}[*] — {NOMBRE}")
         self.a_indice.setEnabled(len(doc.indice) > 1)
-        self._habilitar_documento(True)
+        return True
+
+    def _abrir_enlace(self, url: QUrl) -> None:
+        if url.scheme() in ("http", "https", "mailto"):
+            QDesktopServices.openUrl(url)
+            return
+        if not url.isLocalFile() or url.host():
+            self._avisar("Este tipo de enlace no se puede abrir", "error")
+            return
+        ruta = Path(url.toLocalFile())
+        if ruta.suffix.lower() in EXTENSIONES:
+            ancla = url.fragment(QUrl.ComponentFormattingOption.FullyDecoded)
+            # Se recuerda por dónde iba la lectura, para poder volver.
+            self._js("window.scrollY", lambda y: self._seguir_enlace(ruta, ancla, y))
+        elif not ruta.exists():
+            self._avisar(f"No existe: {ruta.name}", "error")
+        elif ruta.is_dir() or ruta.suffix.lower() in ABRIR_DIRECTO:
+            QDesktopServices.openUrl(url)
+        else:
+            self._avisar(f"Por seguridad, {ruta.name} no se abre directamente: se muestra su carpeta")
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(ruta.parent)))
+
+    def _seguir_enlace(self, ruta: Path, ancla: str, posicion) -> None:
+        origen = self.ruta
+        if ruta.resolve() == origen:
+            destino = renderer.resolver_ancla(self.ids, ancla) if ancla else None
+            self._js(f"lector.irA({json.dumps(destino or '')})")
+            return
+        if self.abrir(ruta, ancla) and origen:
+            self.anteriores.append((origen, float(posicion or 0)))
+            self.a_atras.setEnabled(True)
+
+    def atras(self) -> None:
+        if self.anteriores and not self.ocupado:
+            ruta, posicion = self.anteriores[-1]
+            if self.abrir(ruta, posicion=posicion):
+                self.anteriores.pop()
+                self.a_atras.setEnabled(bool(self.anteriores))
+
+    # ------------------------------------------------------------- edición
+    def _editando(self) -> bool:
+        return self.a_editar.isChecked()
+
+    def _hay_cambios(self) -> bool:
+        # Se compara el texto en vez de usar document().isModified(): Qt
+        # también marca como cambiado lo que solo se ha coloreado.
+        return self.editor_lleno and self.editor.texto() != self.en_disco
+
+    def _modificado(self) -> None:
+        si = self._hay_cambios()
+        self.setWindowModified(si)
+        self.a_guardar.setEnabled(si)
+
+    def _llenar_editor(self) -> None:
+        """El editor solo se llena al usarlo: leer no debe costar más."""
+        self.editor.blockSignals(True)
+        self.editor_lleno = self._editando()
+        self.editor.poner(self.texto if self.editor_lleno else "")
+        self.editor.blockSignals(False)
+        self._modificado()
+        self.vista_previa.stop()
+
+    def _mostrar_editor(self, visible: bool) -> None:
+        if visible and not self._hay_cambios():
+            self._llenar_editor()
+        elif not visible:
+            self._refrescar_vista()
+        self.editor.setVisible(visible)
+        if self.ruta and not self.ocupado:
+            self._mostrar(conservar_scroll=True)
+        (self.editor if visible else self.visor).setFocus()
+
+    def _texto_editado(self) -> None:
+        self._modificado()
+        self.vista_previa.start()
+
+    def _refrescar_vista(self) -> None:
+        """Pasa a la vista previa lo escrito en el editor."""
+        if self.ocupado:
+            self.vista_previa.start()
+            return
+        self.vista_previa.stop()
+        if not self._editando() and not self._hay_cambios():
+            return
+        texto = self.editor.texto()
+        if self.ruta and texto != self.texto:
+            self.texto = texto
+            self._mostrar(conservar_scroll=True)
+
+    def _sincronizar_scroll(self) -> None:
+        if self._editando() and not self.ocupado:
+            self._js(f"lector.irALinea({self.editor.primera_linea()})")
+
+    def _confirmar_cambios(self) -> bool:
+        """True si se puede dejar el documento actual."""
+        if not self._hay_cambios():
+            return True
+        b = QMessageBox.StandardButton
+        caja = QMessageBox(QMessageBox.Icon.Warning, "Cambios sin guardar",
+                           f"¿Guardar los cambios de «{self.ruta.name}»?", b.Save | b.Discard | b.Cancel, self)
+        for boton, texto in ((b.Save, "Guardar"), (b.Discard, "Descartar"), (b.Cancel, "Cancelar")):
+            caja.button(boton).setText(texto)
+        caja.setDefaultButton(b.Save)
+        respuesta = caja.exec()
+        if respuesta == b.Save:
+            return self.guardar()
+        if respuesta == b.Discard:
+            return True
+        return False
+
+    def _cambio_ajeno(self) -> bool:
+        """¿Otro programa cambió el archivo desde que se leyó?"""
+        try:
+            return archivos.leer(self.ruta)[0] != self.en_disco
+        except OSError:
+            return False
+
+    def guardar(self) -> bool:
+        if not self.ruta or not self._hay_cambios():
+            return True
+        if self._cambio_ajeno():
+            b = QMessageBox.StandardButton
+            respuesta = QMessageBox.question(
+                self, "El archivo cambió en disco",
+                f"Otro programa modificó «{self.ruta.name}» mientras lo editabas.\n\n"
+                "¿Guardar de todos modos y reemplazar esa versión?", b.Yes | b.No, b.No)
+            if respuesta != b.Yes:
+                return False
+        return self._escribir(self.ruta)
+
+    def guardar_como(self) -> bool:
+        if not self.ruta:
+            return False
+        destino, _ = QFileDialog.getSaveFileName(self, "Guardar como", str(self.ruta), FILTRO_MD)
+        if not destino:
+            return False
+        ruta = Path(destino)
+        return self._escribir(ruta if ruta.suffix else ruta.with_suffix(".md"))
+
+    def _escribir(self, ruta: Path) -> bool:
+        texto = self.editor.texto() if self._editando() or self._hay_cambios() else self.texto
+        try:
+            formato = archivos.guardar(ruta, texto, self.formato)
+        except OSError as e:
+            self._error("No se pudo guardar", f"{ruta}\n\n{e.strerror or e}")
+            return False
+        self.formato, self.ruta = formato, ruta.resolve()
+        self.texto = self.en_disco = texto
+        self._modificado()
+        if not self.ocupado:
+            self._mostrar(conservar_scroll=True)
         self._vigilar(self.ruta)
+        self._anotar_reciente(self.ruta)
+        self._avisar(f"Guardado · {self.ruta.name}")
+        return True
 
     @staticmethod
     def _recortar(texto: str, maximo: int, izquierda: bool = False) -> str:
@@ -599,9 +977,38 @@ class Ventana(QMainWindow):
             return texto
         return "…" + texto[-(maximo - 1):] if izquierda else texto[: maximo - 1] + "…"
 
-    def recargar(self, conservar_scroll: bool = False) -> None:
-        if self.ruta:
-            self.abrir(self.ruta, conservar_scroll=conservar_scroll)
+    def recargar(self) -> None:
+        """Vuelve a leer el archivo a petición del usuario."""
+        if self.ruta and not self.ocupado:
+            self._js("window.scrollY", lambda y: self.abrir(self.ruta, posicion=y))
+
+    def _releer(self) -> None:
+        """El archivo cambió en disco: actualiza la vista si procede."""
+        if not self.ruta or self.cerrada:
+            return
+        if self.ocupado:
+            self.recarga.start()
+            return
+        try:
+            texto, formato = archivos.leer(self.ruta)
+        except OSError:
+            # Se borró o lo están reescribiendo: se espera a que vuelva.
+            QTimer.singleShot(1000, self._releer)
+            return
+        self._vigilar(self.ruta)
+        if texto == self.en_disco:
+            return
+        if self._hay_cambios():
+            self._avisar("El archivo cambió en disco; tus cambios sin guardar siguen aquí", "error")
+            return
+        self.texto = self.en_disco = texto
+        self.formato = formato
+        if self._editando():
+            self.editor.blockSignals(True)
+            self.editor.actualizar(texto)
+            self.editor.blockSignals(False)
+            self._modificado()
+        self._mostrar(conservar_scroll=True)
 
     def _vigilar(self, ruta: Path) -> None:
         """Recarga sola si el archivo cambia en disco mientras lo lees."""
@@ -610,11 +1017,7 @@ class Ventana(QMainWindow):
             self.vigilante.removePaths(viejos)
         self.vigilante.addPath(str(ruta))
 
-    def _archivo_cambio(self, ruta: str) -> None:
-        # Muchos editores guardan borrando y recreando el archivo, lo que
-        # hace que el vigilante lo suelte: se vuelve a añadir.
-        if Path(ruta).exists() and ruta not in self.vigilante.files():
-            self.vigilante.addPath(ruta)
+    def _archivo_cambio(self, _ruta: str) -> None:
         self.recarga.start()
 
     def elegir_archivo(self) -> None:
@@ -632,7 +1035,7 @@ class Ventana(QMainWindow):
         else:
             self.pagina.findText("")
             self.l_coincidencias.setText("")
-            self.visor.setFocus()
+            (self.editor if self._editando() else self.visor).setFocus()
 
     def _buscar_desde_atajo(self, atras: bool) -> None:
         if not self.a_buscar.isChecked():
@@ -640,8 +1043,10 @@ class Ventana(QMainWindow):
             return
         self._buscar(atras)
 
-    def _buscar(self, atras: bool = False) -> None:
+    def _buscar(self, atras: bool = False, seguir: bool = True) -> None:
         texto = self.e_buscar.text()
+        if self._editando():
+            self.editor.buscar(texto, atras, seguir)
         banderas = QWebEnginePage.FindFlag.FindBackward if atras else QWebEnginePage.FindFlag(0)
         self.pagina.findText(texto, banderas)
         if not texto:
@@ -667,6 +1072,13 @@ class Ventana(QMainWindow):
         else:
             QApplication.restoreOverrideCursor()
         self._habilitar_documento(self.ruta is not None)
+        if not si:
+            QTimer.singleShot(0, self._tras_ocupado)
+
+    def _tras_ocupado(self) -> None:
+        accion, self.en_espera = self.en_espera, None
+        if accion and not self.cerrada and not self.ocupado:
+            accion()
 
     def _pedir_destino(self, titulo: str, extension: str, filtro: str) -> Path | None:
         sugerido = str(self.ruta.with_suffix(extension))
@@ -690,9 +1102,16 @@ class Ventana(QMainWindow):
                 else:
                     QTimer.singleShot(60, sondear)
 
-            self.pagina.runJavaScript(expresion, 0, respuesta)
+            if not self.cerrada:
+                self.pagina.runJavaScript(expresion, 0, respuesta)
 
         sondear()
+
+    def _empezar_exportacion(self) -> None:
+        self._refrescar_vista()
+        self._set_ocupado(True)
+        # Lo que se exporta es lo que había al pedirlo, pase lo que pase luego.
+        self.instantanea = (self.texto, self.ruta.parent)
 
     def _fallo_exportacion(self, detalle: str) -> None:
         self._js("lector.restaurar()")
@@ -708,7 +1127,7 @@ class Ventana(QMainWindow):
             destino = self._pedir_destino("Exportar a PDF", ".pdf", "PDF (*.pdf)")
         if not destino:
             return
-        self._set_ocupado(True)
+        self._empezar_exportacion()
         self._js("lector.prepararExportacion({svg: false})")
         self._esperar("window.__exportListo === true", lambda: self._imprimir(destino), 20,
                       lambda: self._fallo_exportacion("el documento tardó demasiado en prepararse"))
@@ -739,7 +1158,7 @@ class Ventana(QMainWindow):
             destino = self._pedir_destino("Exportar a Word", ".docx", "Documento de Word (*.docx)")
         if not destino:
             return
-        self._set_ocupado(True)
+        self._empezar_exportacion()
         self._avisar("Exportando a Word…")
         # Word no entiende Mermaid: los diagramas se repintan en tema claro con
         # etiquetas SVG puras y se pasan a PNG antes de construir el .docx.
@@ -763,12 +1182,13 @@ class Ventana(QMainWindow):
             diagramas = json.loads(js) if js else []
         except (TypeError, ValueError):
             diagramas = []
-        texto, carpeta = self.texto, self.ruta.parent
+        texto, carpeta = self.instantanea
+        remotas = self.remotas
 
         # python-docx puede tardar (imágenes remotas): fuera del hilo de la UI.
         def trabajo():
             try:
-                exportar.exportar_docx(texto, destino, carpeta, diagramas)
+                exportar.exportar_docx(texto, destino, carpeta, diagramas, remotas)
                 self.senales.docx_listo.emit(str(destino), "")
             except Exception as e:  # noqa: BLE001 — se informa al usuario
                 self.senales.docx_listo.emit(str(destino), f"{type(e).__name__}: {e}")
@@ -802,6 +1222,19 @@ class Ventana(QMainWindow):
         )
 
     def closeEvent(self, evento):  # noqa: N802
+        if self.ocupado:
+            # Cerrar ahora dejaría el archivo a medias.
+            self.en_espera = self.close
+            self._avisar("Se cerrará al terminar la exportación")
+            evento.ignore()
+            return
+        if not self._confirmar_cambios():
+            evento.ignore()
+            return
+        self.cerrada, self.listo = True, False
+        self.recarga.stop()
+        self.vista_previa.stop()
+        self.ajustes.setValue("geometria", self.saveGeometry())
         # El perfil debe morir después de la página o Qt avisa en la consola.
         self.visor.setPage(None)
         self.pagina.deleteLater()
@@ -839,7 +1272,7 @@ def _argumentos(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
 def _exportar_por_terminal(entrada: Path, pdf: Path | None, docx: Path | None) -> int:
     """Exporta sin mostrar ventana: útil para scripts y conversiones en lote."""
     pendientes = [(t, d.resolve()) for t, d in (("pdf", pdf), ("docx", docx)) if d]
-    v = Ventana(entrada)
+    v = Ventana(entrada, terminal=True)
     codigo = {"valor": 0}
 
     def siguiente():
@@ -863,6 +1296,11 @@ def _exportar_por_terminal(entrada: Path, pdf: Path | None, docx: Path | None) -
     arranque = time.monotonic()
 
     def esperar_documento():
+        if v.error_carga:
+            print(f"✗ {v.error_carga}", file=sys.stderr, flush=True)
+            QApplication.instance().exit(1)
+            return
+
         def respuesta(listo):
             if listo:
                 siguiente()
@@ -896,6 +1334,15 @@ def _exportar_por_terminal(entrada: Path, pdf: Path | None, docx: Path | None) -
     return resultado or codigo["valor"]
 
 
+def _traducir(app: QApplication) -> None:
+    """Pone en español los textos propios de Qt (menú contextual, diálogos)."""
+    carpeta = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    for catalogo in ("qtbase_es", "qtwebengine_es"):
+        t = QTranslator(app)
+        if t.load(catalogo, carpeta):
+            app.installTranslator(t)
+
+
 def _consola_segura() -> None:
     """Evita que un carácter que la consola no admite (p. ej. ✓ en la cp1252
     de Windows) haga fallar la exportación: se sustituye por '?'."""
@@ -917,6 +1364,10 @@ def main(argv: list[str] | None = None) -> int:
         if not args.archivos[0].is_file():
             print(f"No existe: {args.archivos[0]}", file=sys.stderr)
             return 2
+        origen = args.archivos[0].resolve()
+        if origen in [d.resolve() for d in (args.pdf, args.docx) if d]:
+            print("La salida no puede ser el propio documento", file=sys.stderr)
+            return 2
         # Sin ventana: plataforma offscreen y sin GPU, que en ese modo falla.
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         banderas = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
@@ -930,6 +1381,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setDesktopFileName("lectormd")
     app.setStyle("Fusion")
     _fuente_interfaz(app)
+    _traducir(app)
 
     if por_terminal:
         return _exportar_por_terminal(args.archivos[0], args.pdf, args.docx)

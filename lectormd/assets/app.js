@@ -381,10 +381,38 @@
       indexar();
       const destino = datos.ancla && document.getElementById(datos.ancla);
       if (destino) destino.scrollIntoView({ behavior: "instant" });
+      else if (datos.posicion !== null) window.scrollTo({ top: datos.posicion, behavior: "instant" });
       else if (!datos.conservarScroll) window.scrollTo({ top: 0, behavior: "instant" });
       alDesplazar();
       window.__docCargado = true;
       return datos.indice ? datos.indice.length : 0;
+    },
+
+    /* Lleva la vista a la línea n del original (la manda el editor). */
+    irALinea(n) {
+      const bloques = $$(".contenido [data-linea]");
+      let i = -1;
+      while (i + 1 < bloques.length && Number(bloques[i + 1].dataset.linea) <= n) i++;
+      let y = 0;
+      if (i >= 0) {
+        const linea = Number(bloques[i].dataset.linea);
+        const arriba = bloques[i].getBoundingClientRect().top + window.scrollY;
+        const sig = bloques[i + 1];
+        y = arriba;
+        if (sig) {
+          // Entre dos bloques se avanza en proporción a las líneas.
+          const abajo = sig.getBoundingClientRect().top + window.scrollY;
+          y += (abajo - arriba) * ((n - linea) / (Number(sig.dataset.linea) - linea));
+        }
+        y -= 16;
+      }
+      window.scrollTo({ top: Math.max(0, y), behavior: "instant" });
+    },
+
+    irA(id) {
+      const destino = id && document.getElementById(id);
+      if (destino) destino.scrollIntoView();
+      else window.scrollTo({ top: 0 });
     },
 
     cerrarLupa() {

@@ -38,7 +38,11 @@ def decodificar(datos: bytes) -> tuple[str, Formato]:
 
 
 def leer(ruta: Path) -> tuple[str, Formato]:
-    return decodificar(Path(ruta).read_bytes())
+    """Lee un documento; lanza OSError si no se puede o no es de texto."""
+    datos = Path(ruta).read_bytes()
+    if b"\0" in datos[:8192] and not datos.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        raise OSError("El archivo no es de texto")
+    return decodificar(datos)
 
 
 def codificar(texto: str, formato: Formato) -> tuple[bytes, Formato]:
