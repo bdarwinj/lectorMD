@@ -33,7 +33,7 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 | D10 | PENDIENTE | `PySide6<6.12`: habrá que probar y subir el tope cuando salga Qt 6.12. |
 | D11 | PENDIENTE | GitHub muestra a `claude` en Contributors. Origen: el primer push (2026-09-23 05:23Z) subió `4e59add` y `e0891d2` con `Co-Authored-By: Claude Opus 5.5`; a los 7 min un force-push los sustituyó por `4631f04` y `492112c`, que están limpios. Los commits viejos siguen en GitHub sin rama, los referencia la ejecución de Actions `35822208398` y la barra lateral de Contributors está en caché. El historial actual (local y remoto) está limpio. 2026-09-29: se sube un commit nuevo para forzar el recálculo; borrar la ejecución `35822208398` queda para el autor (Actions → ejecución → «Delete workflow run»). Si persiste: GitHub Support. |
 | D12 | DEFECTUOSO | 2.0.1 (.deb y AppImage de la CI) aborta al abrir la ventana en Zorin 18 / Ubuntu 24.04: `Could not initialize GLX`. Causa: la CI (Ubuntu 22.04) empaqueta `libstdc++.so.6` (GLIBCXX 3.4.30) y `libgcc_s.so.1`, más viejas que las que necesita Mesa del sistema (3.4.33). Corregido en `packaging/lectormd.spec` (se excluyen en Linux) y publicado en 2.0.2; falta abrir la 2.0.2 instalada. El modo terminal no falla porque usa offscreen sin GPU: por eso la prueba de humo de la CI no lo detectó. |
-| D13 | SIN VERIFICAR | La CI no prueba la ventana real: solo exporta en offscreen con `--disable-gpu`. Un fallo de GLX o del plugin xcb pasa sin detectarse. → La CI abre la ventana con xvfb; ver el resultado de la ejecución. |
+| D13 | VERIFICADO | La CI no prueba la ventana real: solo exporta en offscreen con `--disable-gpu`. Un fallo de GLX o del plugin xcb pasa sin detectarse. → La CI abre la ventana con xvfb; correcto en la ejecución 51344680133. |
 | D14 | PENDIENTE | La glib empaquetada (22.04) choca con módulos GIO del sistema (`libgvfsdbus.so: undefined symbol: g_task_set_static_name`). Hoy solo es un aviso; vigilar. |
 | D15 | PENDIENTE | En este equipo no está instalado `libxcb-cursor0`: las compilaciones locales salen sin él y no abren ventana (`build.sh` solo avisa). También impide `python -m lectormd` en desarrollo. |
 | D16 | VERIFICADO | Los encabezados «Progreso», «Índice», «Meta»… chocan con los `id` de la interfaz: se descolocan en pantalla y desaparecen del PDF. → Corregido; prueba automática. |
@@ -153,4 +153,6 @@ en Linux sin ventana salvo D44–D47 (por lectura).
   cerrar con cambios sin guardar; exportar a Word y revisar las fórmulas.
 - Desvíos: regla 5 («una tarea por vez»): las correcciones de la ventana y el
   editor van en un mismo commit porque tocan las mismas funciones de `app.py`.
+- CI 51344680133 (`d9cb1ac`) con éxito: pruebas, .deb y AppImage con ventana real,
+  e instalador y portable de Windows (allí solo se prueba la exportación).
 - Pendientes: D1, D3, D4, D6, D7, D9–D12, D14, D15 y notas al pie (`[^1]`).
