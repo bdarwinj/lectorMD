@@ -6,13 +6,11 @@ tarea. Vocabulario de estado: `VERIFICADO`, `SIN VERIFICAR`, `DEFECTUOSO`,
 
 ## Estado actual
 
-- Versión publicada: **2.0.2** (etiqueta `v2.0.2` sobre `049c927`, release en
-  GitHub del 2026-09-30 con .deb, AppImage, instalador y portable de Windows).
-  Anteriores: 2.0.1 (`efbce12`, no abre en Linux recientes: D12) y 2.0.0
-  (`ef7bd26`, mismo fallo).
-- En `main`, sin publicar: editor integrado y correcciones D16–D47 (ver historial
-  del 2026-12-23). `__version__` sigue en 2.0.2 hasta que el autor decida publicar.
-- CI: última ejecución en `main` y en `v2.0.2` con éxito (2026-09-30).
+- Versión publicada: **2.1.0** (etiqueta `v2.1.0` sobre `8d5c829`, release en GitHub
+  del 2026-12-23 con .deb, AppImage, instalador y portable de Windows, y sumas
+  SHA-256). Anteriores: 2.0.2 (`049c927`), 2.0.1 (`efbce12`) y 2.0.0 (`ef7bd26`);
+  las dos últimas no abren en Linux recientes (D12).
+- CI: ejecución 51347695209 (`v2.1.0`) con éxito el 2026-12-23.
 
 ## Defectos y mejoras conocidos
 
@@ -65,7 +63,7 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 | D42 | VERIFICADO | Adivinar el lenguaje de los bloques sin etiqueta es lento y a menudo erróneo. → Ya no se adivina. |
 | D43 | VERIFICADO | Mermaid (5,5 MB) se carga siempre, haya o no diagramas. → Carga bajo demanda: la ventana está lista en 0,5 s (antes 1,6 s). |
 | D44 | SIN VERIFICAR | El `.deb` no declara `libstdc++6` ni `libgcc-s1`, que ya no incluye. → Declaradas; falta instalar el .deb. |
-| D45 | SIN VERIFICAR | Compilación no reproducible: versiones sin fijar, `appimagetool` sin verificar, permisos de escritura en toda la CI. → versiones.txt, appimagetool 1.9.1 con SHA-256 y permisos mínimos; la publicación se probará con la próxima etiqueta. |
+| D45 | VERIFICADO | Compilación no reproducible: versiones sin fijar, `appimagetool` sin verificar, permisos de escritura en toda la CI. → versiones.txt, appimagetool 1.9.1 con SHA-256 y permisos mínimos; publicación correcta en la 2.1.0. |
 | D46 | VERIFICADO | `TERCEROS.md` no incluye los textos de las licencias. → Textos en packaging/licencias, incluidos en el .deb. |
 | D47 | VERIFICADO | README y `shell.html` dicen que un documento no hace peticiones de red; las imágenes remotas sí las hacen (D5). → Corregido. |
 
@@ -156,3 +154,13 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 - CI 51344680133 (`d9cb1ac`) con éxito: pruebas, .deb y AppImage con ventana real,
   e instalador y portable de Windows (allí solo se prueba la exportación).
 - Pendientes: D1, D3, D4, D6, D7, D9–D12, D14, D15 y notas al pie (`[^1]`).
+
+### 2026-12-23 — Versión 2.1.0
+
+- `8d5c829`: `__version__` 2.1.0 y comandos de instalación del README. Publicada a
+  petición del autor.
+- CI 51347695209: pruebas, Linux, Windows y Publicar con éxito; release con los
+  4 paquetes y `SHA256SUMS.txt`.
+- Estado: publicación `VERIFICADO`. Uso de la ventana y del editor en los
+  paquetes instalados, fórmulas en Word y Windows: `SIN VERIFICAR`.
+- Desvíos: ninguno.
