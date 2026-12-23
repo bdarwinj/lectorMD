@@ -67,6 +67,11 @@ body[data-fuente="serif"] .contenido {
   line-height: 1.78;
 }
 
+/* Hasta tener el tema y el documento, solo se ve el fondo de la ventana: así
+   no parpadea la pantalla clara de «ningún documento». */
+body.arrancando { background: transparent; }
+body.arrancando > * { visibility: hidden; }
+
 ::selection { background: var(--acento-suave); color: var(--texto); }
 
 /* Barra de progreso de lectura, pegada al borde superior. */

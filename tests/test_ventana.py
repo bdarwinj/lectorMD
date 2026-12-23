@@ -187,3 +187,8 @@ def test_terminal_no_pisa_el_original(tmp_path):
 
 def tecla(w, t, mod=Qt.KeyboardModifier.NoModifier, texto=""):
     QApplication.sendEvent(w, QKeyEvent(QEvent.Type.KeyPress, t, mod, texto))
+
+
+def test_el_documento_queda_visible_tras_arrancar(banco):
+    banco.abrir("# Hola\n\ntexto")
+    assert banco.js("document.body.classList.contains('arrancando')") is False

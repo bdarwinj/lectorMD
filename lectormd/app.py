@@ -741,6 +741,7 @@ class Ventana(QMainWindow):
         if self.pendiente:
             ruta, self.pendiente = self.pendiente, None
             self.abrir(ruta)
+        self._js("document.body.classList.remove('arrancando')")
 
     # ---------------------------------------------------------- documento
     def _error(self, titulo: str, detalle: str) -> None:
