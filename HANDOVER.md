@@ -6,11 +6,12 @@ tarea. Vocabulario de estado: `VERIFICADO`, `SIN VERIFICAR`, `DEFECTUOSO`,
 
 ## Estado actual
 
-- Versión publicada: **2.1.0** (etiqueta `v2.1.0` sobre `8d5c829`, release en GitHub
+- Versión publicada: **2.1.1** (etiqueta `v2.1.1` sobre `d8fbe31`, release en GitHub
   del 2026-12-23 con .deb, AppImage, instalador y portable de Windows, y sumas
-  SHA-256). Anteriores: 2.0.2 (`049c927`), 2.0.1 (`efbce12`) y 2.0.0 (`ef7bd26`);
+  SHA-256). Anteriores: 2.1.0 (`8d5c829`, se abre
+  en blanco en Linux recientes, D48), 2.0.2 (`049c927`), 2.0.1 (`efbce12`) y 2.0.0 (`ef7bd26`);
   las dos últimas no abren en Linux recientes (D12).
-- CI: ejecución 51347695209 (`v2.1.0`) con éxito el 2026-12-23.
+- CI: ejecución 51376129100 (`v2.1.1`) con éxito el 2026-12-23.
 
 ## Defectos y mejoras conocidos
 
@@ -30,7 +31,7 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 | D9 | PENDIENTE | `mathml2omml==0.0.2` fijada y muy pequeña: si falla, las fórmulas caen a texto plano sin aviso. |
 | D10 | PENDIENTE | `PySide6<6.12`: habrá que probar y subir el tope cuando salga Qt 6.12. |
 | D11 | PENDIENTE | GitHub muestra a `claude` en Contributors. Origen: el primer push (2026-09-23 05:23Z) subió `4e59add` y `e0891d2` con `Co-Authored-By: Claude Opus 5.5`; a los 7 min un force-push los sustituyó por `4631f04` y `492112c`, que están limpios. Los commits viejos siguen en GitHub sin rama, los referencia la ejecución de Actions `35822208398` y la barra lateral de Contributors está en caché. El historial actual (local y remoto) está limpio. 2026-09-29: se sube un commit nuevo para forzar el recálculo; borrar la ejecución `35822208398` queda para el autor (Actions → ejecución → «Delete workflow run»). Si persiste: GitHub Support. |
-| D12 | SIN VERIFICAR | 2.0.1 (.deb y AppImage de la CI) aborta al abrir la ventana en Zorin 18 / Ubuntu 24.04: `Could not initialize GLX`. Causa: la CI (Ubuntu 22.04) empaqueta `libstdc++.so.6` (GLIBCXX 3.4.30) y `libgcc_s.so.1`, más viejas que las que necesita Mesa del sistema (3.4.33). Corregido en `packaging/lectormd.spec` (se excluyen en Linux) y publicado en 2.0.2; falta abrir la 2.0.2 instalada. El modo terminal no falla porque usa offscreen sin GPU: por eso la prueba de humo de la CI no lo detectó. → 2026-12-23: la 2.1.0 ya no aborta, pero se abre en blanco (D48). |
+| D12 | VERIFICADO | 2.0.1 (.deb y AppImage de la CI) aborta al abrir la ventana en Zorin 18 / Ubuntu 24.04: `Could not initialize GLX`. Causa: la CI (Ubuntu 22.04) empaqueta `libstdc++.so.6` (GLIBCXX 3.4.30) y `libgcc_s.so.1`, más viejas que las que necesita Mesa del sistema (3.4.33). Corregido en `packaging/lectormd.spec` (se excluyen en Linux) y publicado en 2.0.2; falta abrir la 2.0.2 instalada. El modo terminal no falla porque usa offscreen sin GPU: por eso la prueba de humo de la CI no lo detectó. → 2026-12-23: la 2.1.0 ya no aborta, pero se abre en blanco (D48). Resuelto en la 2.1.1. |
 | D13 | VERIFICADO | La CI no prueba la ventana real: solo exporta en offscreen con `--disable-gpu`. Un fallo de GLX o del plugin xcb pasa sin detectarse. → La CI abre la ventana con xvfb; correcto en la ejecución 51344680133. |
 | D14 | PENDIENTE | La glib empaquetada (22.04) choca con módulos GIO del sistema (`libgvfsdbus.so: undefined symbol: g_task_set_static_name`). Hoy solo es un aviso; vigilar. |
 | D15 | PENDIENTE | En este equipo no está instalado `libxcb-cursor0`: las compilaciones locales salen sin él y no abren ventana (`build.sh` solo avisa). También impide `python -m lectormd` en desarrollo. |
@@ -66,8 +67,8 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 | D45 | VERIFICADO | Compilación no reproducible: versiones sin fijar, `appimagetool` sin verificar, permisos de escritura en toda la CI. → versiones.txt, appimagetool 1.9.1 con SHA-256 y permisos mínimos; publicación correcta en la 2.1.0. |
 | D46 | VERIFICADO | `TERCEROS.md` no incluye los textos de las licencias. → Textos en packaging/licencias, incluidos en el .deb. |
 | D47 | VERIFICADO | README y `shell.html` dicen que un documento no hace peticiones de red; las imágenes remotas sí las hacen (D5). → Corregido. |
-| D48 | SIN VERIFICAR | **La 2.1.0 instalada en Zorin 18 abre la ventana con el documento en blanco.** El paquete incluye la `libgbm` de Ubuntu 22.04, que choca con los drivers Mesa del sistema. → Se usan las del sistema. Comprobado en pantalla real quitándolas de una copia de la 2.1.0; falta el paquete que compile la CI. |
-| D49 | SIN VERIFICAR | El documento tardaba 6,7 s en verse en Linux: la `fontconfig` incluida no aprovechaba la caché de fuentes. Mientras tanto se veía una pantalla clara de «ningún documento». → Con la del sistema, 1,4 s, y solo se ve el fondo del tema. Falta el paquete de la CI. |
+| D48 | VERIFICADO | **La 2.1.0 instalada en Zorin 18 abre la ventana con el documento en blanco.** El paquete incluye la `libgbm` de Ubuntu 22.04, que choca con los drivers Mesa del sistema. → Se usan las del sistema. Comprobado en pantalla real quitándolas de una copia de la 2.1.0 y con el .deb y el AppImage de la CI. |
+| D49 | VERIFICADO | El documento tardaba 6,7 s en verse en Linux: la `fontconfig` incluida no aprovechaba la caché de fuentes. Mientras tanto se veía una pantalla clara de «ningún documento». → Con la del sistema, 1,4 s, y solo se ve el fondo del tema. Medido con el .deb de la CI: 1,3 s. |
 
 ## Historial
 
@@ -184,3 +185,13 @@ en Linux sin ventana salvo D44–D47 (por lectura).
   código; con el paquete no era cierto.
 - Estado: `SIN VERIFICAR` hasta probar el paquete de la CI en este equipo.
 - Desvíos: ninguno. Pendiente: publicar la 2.1.1, si el autor lo aprueba.
+
+### 2026-12-23 — Versión 2.1.1
+
+- El .deb y el AppImage de la CI 51352618658 se probaron en este equipo (Zorin
+  18, X11), sin instalarlos: el documento se ve a los 1,3 s y a los 2,6 s.
+- `d8fbe31`: `__version__` 2.1.1, solo cambia el número respecto a lo probado.
+  Publicada a petición del autor; CI 51376129100 con éxito, 4 paquetes y sumas.
+- Estado: publicación, D48 y D49 `VERIFICADO`. `SIN VERIFICAR`: uso del editor
+  por el autor, fórmulas en Word y ventana en Windows.
+- Desvíos: ninguno.
