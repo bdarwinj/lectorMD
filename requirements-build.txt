@@ -1,3 +1,4 @@
 # Solo para generar ejecutables
 -r requirements.txt
+-c versiones.txt
 pyinstaller>=6.10

@@ -43,7 +43,8 @@ a = Analysis(
         # latex2mathml lee su tabla de símbolos al importarse y no tiene hook.
         *collect_data_files("latex2mathml"),
     ],
-    hiddenimports=["lectormd.app", "lectormd.exportar", "lectormd.renderer", "lectormd.iconos"],
+    hiddenimports=["lectormd.app", "lectormd.exportar", "lectormd.renderer", "lectormd.iconos",
+                   "lectormd.archivos", "lectormd.editor"],
     excludes=SOBRANTES,
     noarchive=False,
 )
@@ -86,7 +87,6 @@ MODULOS_QT_SOBRANTES = {
     "WebEngineQuickDelegatesQml", "WebSockets", "WebView", "WebViewQuick",
     "Bluetooth", "Nfc", "Help", "Designer", "DesignerComponents", "UiTools",
 }
-MODULOS_QT_SOBRANTES |= {m for m in MODULOS_QT_SOBRANTES if m.startswith("Labs")}
 IDIOMAS = ("en", "en-US", "es", "es-419")
 # En Linux se usan las del sistema: la CI compila en Ubuntu 22.04 y su
 # libstdc++ es más vieja que la que necesitan los drivers Mesa de sistemas

@@ -41,4 +41,4 @@ licencias (mayoritariamente BSD): https://www.chromium.org/chromium-os/licensing
 | Mermaid © Knut Sveidqvist y colaboradores | MIT |
 | KaTeX (y sus fuentes) © Khan Academy y colaboradores | MIT |
 
-Los textos completos de las licencias están en el sitio de cada proyecto.
+Los textos completos están en la carpeta `licencias`, junto a este archivo.

@@ -1,3 +1,4 @@
 # Solo para desarrollo: pruebas automáticas
 -r requirements.txt
+-c versiones.txt
 pytest>=8

@@ -45,6 +45,7 @@ if ($LASTEXITCODE) { throw "Falló la instalación de dependencias" }
 & $Py -m PyInstaller packaging\lectormd.spec --noconfirm --clean --distpath dist --workpath build\pyinstaller
 if ($LASTEXITCODE) { throw "Falló PyInstaller" }
 Copy-Item packaging\TERCEROS.md dist\lectorMD\TERCEROS.txt -Force
+Copy-Item packaging\licencias dist\lectorMD\licencias -Recurse -Force
 
 $Salida = Join-Path $Raiz "dist\paquetes"
 New-Item -ItemType Directory -Force $Salida | Out-Null

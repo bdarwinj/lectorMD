@@ -35,6 +35,8 @@ if [ -z "${SIN_COMPILAR:-}" ]; then
 fi
 [ -x "$BUNDLE/lectormd" ] || { echo "No existe $BUNDLE/lectormd" >&2; exit 1; }
 cp packaging/TERCEROS.md "$BUNDLE/TERCEROS.txt"
+rm -rf "$BUNDLE/licencias"
+cp -r packaging/licencias "$BUNDLE/licencias"
 
 # El plugin xcb de Qt ≥ 6.5 necesita libxcb-cursor, que muchas distribuciones
 # no traen instalada. Si PyInstaller no la encontró al compilar, se avisa.
@@ -63,6 +65,7 @@ ln -s /opt/lectormd/lectormd "$DEB/usr/bin/lectormd"
 instalar_recursos "$DEB/usr"
 install -Dm644 packaging/linux/copyright "$DEB/usr/share/doc/lectormd/copyright"
 install -Dm644 packaging/TERCEROS.md "$DEB/usr/share/doc/lectormd/TERCEROS.md"
+cp -r packaging/licencias "$DEB/usr/share/doc/lectormd/licencias"
 
 # Bibliotecas del sistema que el ejecutable usa pero no incluye (calculadas
 # con ldd sobre la compilación). Las básicas de cualquier escritorio (glibc,
@@ -75,7 +78,7 @@ Priority: optional
 Architecture: $ARCH_DEB
 Maintainer: $MANTENEDOR
 Installed-Size: $(du -sk "$DEB" | cut -f1)
-Depends: libnss3, libxkbcommon-x11-0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xkb1, libxkbfile1, libgbm1, libegl1, libfontconfig1, libdbus-1-3, libxcomposite1, libxdamage1, libxrandr2, libxtst6, libasound2t64 | libasound2
+Depends: libstdc++6, libgcc-s1, libnss3, libxkbcommon-x11-0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xkb1, libxkbfile1, libgbm1, libegl1, libfontconfig1, libdbus-1-3, libxcomposite1, libxdamage1, libxrandr2, libxtst6, libasound2t64 | libasound2
 Description: Visor de Markdown con exportación a PDF y Word
  Muestra archivos Markdown maquetados, con índice navegable, resaltado de
  código, diagramas Mermaid y fórmulas LaTeX, y los exporta a PDF o a
@@ -117,11 +120,19 @@ chmod 755 "$APPDIR/AppRun"
 
 chmod -R u+rwX,go+rX,go-w "$APPDIR"
 
-APPIMAGETOOL="$HERRAMIENTAS/appimagetool-$ARCH_AI.AppImage"
+# Versión fija y comprobada: lo que se descarga se ejecuta y acaba en el paquete.
+AIT_VERSION="1.9.1"
+case "$ARCH_AI" in
+  x86_64)  AIT_SHA="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0" ;;
+  aarch64) AIT_SHA="f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158" ;;
+  *) echo "No hay appimagetool comprobado para $ARCH_AI" >&2; exit 1 ;;
+esac
+APPIMAGETOOL="$HERRAMIENTAS/appimagetool-$AIT_VERSION-$ARCH_AI.AppImage"
 if [ ! -x "$APPIMAGETOOL" ]; then
   echo "  descargando appimagetool (herramienta oficial del proyecto AppImage)…"
   curl -fsSL -o "$APPIMAGETOOL" \
-    "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$ARCH_AI.AppImage"
+    "https://github.com/AppImage/appimagetool/releases/download/$AIT_VERSION/appimagetool-$ARCH_AI.AppImage"
+  echo "$AIT_SHA  $APPIMAGETOOL" | sha256sum -c --quiet - || { rm -f "$APPIMAGETOOL"; exit 1; }
   chmod +x "$APPIMAGETOOL"
 fi
 
