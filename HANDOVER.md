@@ -25,7 +25,7 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 | D3 | VERIFICADO | No hay `pyproject.toml`: el paquete no se instala con pip ni tiene *entry point*. → 2026-12-27: `pyproject.toml`; instalado con pip en una carpeta aparte, `lectormd --version` responde. |
 | D4 | VERIFICADO | CSP de `shell.html`: `script-src file:` admite cualquier script local, no solo los del programa (hoy no explotable porque el cuerpo entra por `innerHTML`). → 2026-12-27: el filtro de peticiones bloquea los scripts que no son del programa. Prueba automática. |
 | D5 | VERIFICADO | `img-src http: https:` y la exportación a Word descargan imágenes remotas al abrir/exportar: filtra la IP de quien lee (píxel de rastreo). → Se puede desactivar en el menú; por defecto siguen activas. Prueba automática. |
-| D6 | SIN VERIFICAR | En Ubuntu 24.04+ se desactiva el sandbox de Chromium (`app.py`, `_preparar_entorno`). Decisión documentada; revisar si hay alternativa. → 2026-12-27: el .deb instala un perfil de AppArmor, y el sandbox solo se desactiva si una prueba real falla (AppImage, código fuente). Lo comprueba el trabajo de la CI en Ubuntu 24.04. |
+| D6 | VERIFICADO | En Ubuntu 24.04+ se desactiva el sandbox de Chromium (`app.py`, `_preparar_entorno`). Decisión documentada; revisar si hay alternativa. → 2026-12-27: el .deb instala un perfil de AppArmor, y el sandbox solo se desactiva si una prueba real falla (AppImage, código fuente). Comprobado en Ubuntu 24.04 con la restricción activa (CI 52150401654). |
 | D7 | VERIFICADO | Datos duplicados: paletas en `style.css` y `PALETAS` de `app.py`; `AVISOS` en `renderer.py` y `exportar.py` con colores distintos; `lectormd.svg` en `assets/` y `packaging/iconos/`. → 2026-12-27: los colores se leen de `style.css` (`estilo.py`), las etiquetas de los avisos de `renderer.AVISOS` y el icono es uno solo. |
 | D8 | VERIFICADO | Código sin uso: `renderer.renderizar_archivo()` y los campos `tiene_mermaid` / `tiene_matematicas` de `Documento`. → Eliminado. |
 | D9 | VERIFICADO | `mathml2omml==0.0.2` fijada y muy pequeña: si falla, las fórmulas caen a texto plano sin aviso. → 2026-12-27: se avisa de cuántas fórmulas quedan como texto, en la ventana y en la terminal. Prueba automática. |
@@ -212,7 +212,8 @@ en Linux sin ventana salvo D44–D47 (por lectura).
   sin él no se publica.
 - 127 pruebas con PySide6 6.11.2 y 6.12.1; 399 documentos mutados sin fallos
   tras corregir D50. Notas vistas en ventana, PDF y Word (con LibreOffice).
-- `SIN VERIFICAR`: las notas en Microsoft Word, y D6 hasta ver la CI.
+- CI 52150401654 (`017c5fa`) con éxito en Ubuntu 22.04, 24.04 y Windows.
+- `SIN VERIFICAR`: las notas al pie en Microsoft Word.
 - Desvíos: regla 5 («una tarea por vez»), a petición del autor. Las notas y los
   arreglos de `app.py` y `exportar.py` van en un commit porque comparten líneas.
 - Pendientes: D11, que solo puede cerrar el autor en GitHub. Sin publicar:
