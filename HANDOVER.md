@@ -20,21 +20,21 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 
 | # | Estado | Descripción |
 |---|---|---|
-| D1 | PENDIENTE | `dist/paquetes/` local se compiló el 2026-09-22 antes de `ef7bd26`: no incluye la corrección del modo terminal. Los paquetes buenos son los de la release de GitHub. |
+| D1 | VERIFICADO | `dist/paquetes/` local se compiló el 2026-09-22 antes de `ef7bd26`: no incluye la corrección del modo terminal. Los paquetes buenos son los de la release de GitHub. → 2026-12-27: borradas las compilaciones locales antiguas; `dist/` no se versiona. |
 | D2 | VERIFICADO | No hay tests automáticos; solo la prueba de humo de la CI. → 2026-12-23: 103 pruebas con pytest, también en la CI. |
-| D3 | PENDIENTE | No hay `pyproject.toml`: el paquete no se instala con pip ni tiene *entry point*. |
-| D4 | PENDIENTE | CSP de `shell.html`: `script-src file:` admite cualquier script local, no solo los del programa (hoy no explotable porque el cuerpo entra por `innerHTML`). |
+| D3 | VERIFICADO | No hay `pyproject.toml`: el paquete no se instala con pip ni tiene *entry point*. → 2026-12-27: `pyproject.toml`; instalado con pip en una carpeta aparte, `lectormd --version` responde. |
+| D4 | VERIFICADO | CSP de `shell.html`: `script-src file:` admite cualquier script local, no solo los del programa (hoy no explotable porque el cuerpo entra por `innerHTML`). → 2026-12-27: el filtro de peticiones bloquea los scripts que no son del programa. Prueba automática. |
 | D5 | VERIFICADO | `img-src http: https:` y la exportación a Word descargan imágenes remotas al abrir/exportar: filtra la IP de quien lee (píxel de rastreo). → Se puede desactivar en el menú; por defecto siguen activas. Prueba automática. |
-| D6 | PENDIENTE | En Ubuntu 24.04+ se desactiva el sandbox de Chromium (`app.py`, `_preparar_entorno`). Decisión documentada; revisar si hay alternativa. |
-| D7 | PENDIENTE | Datos duplicados: paletas en `style.css` y `PALETAS` de `app.py`; `AVISOS` en `renderer.py` y `exportar.py` con colores distintos; `lectormd.svg` en `assets/` y `packaging/iconos/`. |
+| D6 | SIN VERIFICAR | En Ubuntu 24.04+ se desactiva el sandbox de Chromium (`app.py`, `_preparar_entorno`). Decisión documentada; revisar si hay alternativa. → 2026-12-27: el .deb instala un perfil de AppArmor, y el sandbox solo se desactiva si una prueba real falla (AppImage, código fuente). Lo comprueba el trabajo de la CI en Ubuntu 24.04. |
+| D7 | VERIFICADO | Datos duplicados: paletas en `style.css` y `PALETAS` de `app.py`; `AVISOS` en `renderer.py` y `exportar.py` con colores distintos; `lectormd.svg` en `assets/` y `packaging/iconos/`. → 2026-12-27: los colores se leen de `style.css` (`estilo.py`), las etiquetas de los avisos de `renderer.AVISOS` y el icono es uno solo. |
 | D8 | VERIFICADO | Código sin uso: `renderer.renderizar_archivo()` y los campos `tiene_mermaid` / `tiene_matematicas` de `Documento`. → Eliminado. |
-| D9 | PENDIENTE | `mathml2omml==0.0.2` fijada y muy pequeña: si falla, las fórmulas caen a texto plano sin aviso. |
-| D10 | PENDIENTE | `PySide6<6.12`: habrá que probar y subir el tope cuando salga Qt 6.12. |
+| D9 | VERIFICADO | `mathml2omml==0.0.2` fijada y muy pequeña: si falla, las fórmulas caen a texto plano sin aviso. → 2026-12-27: se avisa de cuántas fórmulas quedan como texto, en la ventana y en la terminal. Prueba automática. |
+| D10 | VERIFICADO | `PySide6<6.12`: habrá que probar y subir el tope cuando salga Qt 6.12. → 2026-12-27: con PySide6 6.12.1 pasan todas las pruebas y la ventana real se ve; tope en `<6.13`. Los ejecutables siguen con 6.11.2 (`versiones.txt`). |
 | D11 | PENDIENTE | GitHub muestra a `claude` en Contributors. Origen: el primer push (2026-09-23 05:23Z) subió `4e59add` y `e0891d2` con `Co-Authored-By: Claude Opus 5.5`; a los 7 min un force-push los sustituyó por `4631f04` y `492112c`, que están limpios. Los commits viejos siguen en GitHub sin rama, los referencia la ejecución de Actions `35822208398` y la barra lateral de Contributors está en caché. El historial actual (local y remoto) está limpio. 2026-09-29: se sube un commit nuevo para forzar el recálculo; borrar la ejecución `35822208398` queda para el autor (Actions → ejecución → «Delete workflow run»). Si persiste: GitHub Support. |
 | D12 | VERIFICADO | 2.0.1 (.deb y AppImage de la CI) aborta al abrir la ventana en Zorin 18 / Ubuntu 24.04: `Could not initialize GLX`. Causa: la CI (Ubuntu 22.04) empaqueta `libstdc++.so.6` (GLIBCXX 3.4.30) y `libgcc_s.so.1`, más viejas que las que necesita Mesa del sistema (3.4.33). Corregido en `packaging/lectormd.spec` (se excluyen en Linux) y publicado en 2.0.2; falta abrir la 2.0.2 instalada. El modo terminal no falla porque usa offscreen sin GPU: por eso la prueba de humo de la CI no lo detectó. → 2026-12-23: la 2.1.0 ya no aborta, pero se abre en blanco (D48). Resuelto en la 2.1.1. |
 | D13 | VERIFICADO | La CI no prueba la ventana real: solo exporta en offscreen con `--disable-gpu`. Un fallo de GLX o del plugin xcb pasa sin detectarse. → La CI abre la ventana con xvfb; correcto en la ejecución 51344680133. |
-| D14 | PENDIENTE | La glib empaquetada (22.04) choca con módulos GIO del sistema (`libgvfsdbus.so: undefined symbol: g_task_set_static_name`). Hoy solo es un aviso; vigilar. |
-| D15 | PENDIENTE | En este equipo no está instalado `libxcb-cursor0`: las compilaciones locales salen sin él y no abren ventana (`build.sh` solo avisa). También impide `python -m lectormd` en desarrollo. |
+| D14 | VERIFICADO | La glib empaquetada (22.04) choca con módulos GIO del sistema (`libgvfsdbus.so: undefined symbol: g_task_set_static_name`). Hoy solo es un aviso; vigilar. → Resuelto en la 2.1.1: se usa la GLib del sistema. |
+| D15 | VERIFICADO | En este equipo no está instalado `libxcb-cursor0`: las compilaciones locales salen sin él y no abren ventana (`build.sh` solo avisa). También impide `python -m lectormd` en desarrollo. → 2026-12-27: `build.sh` se detiene con un error en vez de crear un paquete que no abre. Instalar `libxcb-cursor0` sigue siendo cosa del equipo. |
 | D16 | VERIFICADO | Los encabezados «Progreso», «Índice», «Meta»… chocan con los `id` de la interfaz: se descolocan en pantalla y desaparecen del PDF. → Corregido; prueba automática. |
 | D17 | VERIFICADO | Un `.md` con `<meta http-equiv="refresh">` abre el navegador sin que nadie haga clic. → Corregido; prueba automática. |
 | D18 | SIN VERIFICAR | Un clic en un enlace a un `.desktop` o `.exe` local se lo pasa al sistema sin confirmar. → Corregido: se muestra la carpeta. Probado en Linux; falta Windows. |
@@ -69,6 +69,8 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 | D47 | VERIFICADO | README y `shell.html` dicen que un documento no hace peticiones de red; las imágenes remotas sí las hacen (D5). → Corregido. |
 | D48 | VERIFICADO | **La 2.1.0 instalada en Zorin 18 abre la ventana con el documento en blanco.** El paquete incluye la `libgbm` de Ubuntu 22.04, que choca con los drivers Mesa del sistema. → Se usan las del sistema. Comprobado en pantalla real quitándolas de una copia de la 2.1.0 y con el .deb y el AppImage de la CI. |
 | D49 | VERIFICADO | El documento tardaba 6,7 s en verse en Linux: la `fontconfig` incluida no aprovechaba la caché de fuentes. Mientras tanto se veía una pantalla clara de «ningún documento». → Con la del sistema, 1,4 s, y solo se ve el fondo del tema. Medido con el .deb de la CI: 1,3 s. |
+| D50 | VERIFICADO | Exportar a Word fallaba con código cuyo lenguaje usa tipos que el tema de Pygments no conoce (`KeyError`). → Se usa el color general. Prueba automática. |
+| D51 | VERIFICADO | El código salía pegado al borde de su caja: una regla posterior del CSS anulaba el relleno. → Corregido. Prueba automática. |
 
 ## Historial
 
@@ -197,3 +199,21 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 - Desvíos: ninguno.
 - 2026-12-27: el autor instaló el .deb publicado de la 2.1.1 en este equipo. El
   documento se ve a los 1,3 s, también uno propio que antes salía en blanco.
+
+### 2026-12-27 — Notas al pie y defectos menores
+
+- Notas al pie con la sintaxis de GitHub (`[^1]`, `lectormd/notas.py`): numeradas
+  por orden de aparición, con enlaces de ida y vuelta en el visor y el PDF, y
+  como notas nativas en Word. Una llamada repetida es una referencia cruzada
+  (NOTEREF). Word no admite llamadas dentro de una nota: la nota que solo se
+  cita desde otra se escribe a continuación de ella.
+- Corregidos D1, D3, D4, D6, D7, D9, D10, D14 y D15, y dos nuevos: D50 y D51.
+- La CI tiene un trabajo en Ubuntu 24.04 que instala el .deb y abre la ventana;
+  sin él no se publica.
+- 127 pruebas con PySide6 6.11.2 y 6.12.1; 399 documentos mutados sin fallos
+  tras corregir D50. Notas vistas en ventana, PDF y Word (con LibreOffice).
+- `SIN VERIFICAR`: las notas en Microsoft Word, y D6 hasta ver la CI.
+- Desvíos: regla 5 («una tarea por vez»), a petición del autor. Las notas y los
+  arreglos de `app.py` y `exportar.py` van en un commit porque comparten líneas.
+- Pendientes: D11, que solo puede cerrar el autor en GitHub. Sin publicar:
+  `__version__` sigue en 2.1.1.

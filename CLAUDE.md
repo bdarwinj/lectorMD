@@ -83,6 +83,7 @@ PYTHON=.venv/bin/python bash packaging/linux/build.sh                 # .deb + A
 - `lectormd/app.py` — ventana Qt, exportación PDF, modo terminal.
 - `lectormd/editor.py` — editor de Markdown; `lectormd/archivos.py` — lectura y guardado con su codificación.
 - `lectormd/renderer.py` — Markdown → HTML (markdown-it-py + Pygments).
+- `lectormd/notas.py` — notas al pie; `lectormd/estilo.py` — colores leídos de `style.css`.
 - `lectormd/exportar.py` — Markdown → .docx (python-docx, ecuaciones OMML).
 - `lectormd/assets/` — `shell.html` (con la CSP), `style.css`, `app.js`, Mermaid y KaTeX.
 - `packaging/` — receta de PyInstaller, scripts de Linux y Windows, iconos.
