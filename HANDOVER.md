@@ -195,3 +195,5 @@ en Linux sin ventana salvo D44–D47 (por lectura).
 - Estado: publicación, D48 y D49 `VERIFICADO`. `SIN VERIFICAR`: uso del editor
   por el autor, fórmulas en Word y ventana en Windows.
 - Desvíos: ninguno.
+- 2026-12-27: el autor instaló el .deb publicado de la 2.1.1 en este equipo. El
+  documento se ve a los 1,3 s, también uno propio que antes salía en blanco.
