@@ -4,12 +4,14 @@ Que la ventana siga abierta no basta: la 2.1.0 se abría en blanco. Aquí se abr
 un documento con un bloque de un color inconfundible y se busca ese color en
 una captura de la ventana.
 
-Uso:  python packaging/linux/comprobar_ventana.py dist/lectormd/lectormd [segundos]
+Uso:  python packaging/linux/comprobar_ventana.py dist/lectormd/lectormd [segundos] [--con-sandbox]
+Con --con-sandbox falla si el motor web se abrió sin su aislamiento.
 Necesita X11 (o xvfb-run) y los programas xwininfo (x11-utils) y xwd (x11-apps).
 """
 
 import os
 import re
+import signal
 import struct
 import subprocess
 import sys
@@ -40,14 +42,22 @@ def proporcion(captura: bytes) -> float:
     return vistos / max(total, 1)
 
 
+def aislado() -> bool:
+    procesos = subprocess.run(["ps", "-ww", "-eo", "args"], capture_output=True, text=True).stdout.splitlines()
+    motores = [p for p in procesos if "QtWebEngineProcess" in p.split(" --")[0]]
+    return bool(motores) and not any("--no-sandbox" in p for p in motores)
+
+
 def main() -> int:
-    programa, limite = sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else 30
+    argumentos = [a for a in sys.argv[1:] if a != "--con-sandbox"]
+    programa, limite = argumentos[0], float(argumentos[1]) if len(argumentos) > 1 else 30
     titulo = f"PRUEBA{os.getpid()}"
     with tempfile.TemporaryDirectory() as carpeta:
         doc = Path(carpeta) / "prueba.md"
         doc.write_text(DOCUMENTO.format(titulo), encoding="utf-8")
         inicio = time.monotonic()
-        p = subprocess.Popen([programa, str(doc)], env={**os.environ, "XDG_CONFIG_HOME": carpeta})
+        p = subprocess.Popen([programa, str(doc)], env={**os.environ, "XDG_CONFIG_HOME": carpeta},
+                             start_new_session=True)
         try:
             while time.monotonic() - inicio < limite:
                 if p.poll() is not None:
@@ -59,17 +69,20 @@ def main() -> int:
                     foto = subprocess.run(["xwd", "-silent", "-id", m[1]], capture_output=True).stdout
                     if len(foto) > 100 and proporcion(foto) > 0.1:
                         print(f"El documento se ve a los {time.monotonic() - inicio:.1f} s")
+                        if "--con-sandbox" in sys.argv and not aislado():
+                            print("El motor web se abrió sin aislamiento (sandbox)")
+                            return 1
                         return 0
                 time.sleep(0.2)
             print(f"El documento no se ve tras {limite:.0f} s: ventana en blanco")
             return 1
         finally:
             if p.poll() is None:
-                p.terminate()
+                os.killpg(p.pid, signal.SIGTERM)  # el AppImage lanza un hijo
                 try:
                     p.wait(10)
                 except subprocess.TimeoutExpired:
-                    p.kill()
+                    os.killpg(p.pid, signal.SIGKILL)
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ a = Analysis(
         *collect_data_files("latex2mathml"),
     ],
     hiddenimports=["lectormd.app", "lectormd.exportar", "lectormd.renderer", "lectormd.iconos",
-                   "lectormd.archivos", "lectormd.editor"],
+                   "lectormd.archivos", "lectormd.editor", "lectormd.estilo", "lectormd.notas"],
     excludes=SOBRANTES,
     noarchive=False,
 )

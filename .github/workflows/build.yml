@@ -147,10 +147,49 @@ jobs:
           path: dist/paquetes/*
           if-no-files-found: error
 
+  ubuntu-reciente:
+    name: El paquete en Ubuntu 24.04
+    needs: linux
+    # Los fallos de la 2.0.1 y la 2.1.0 solo aparecían en sistemas más nuevos
+    # que el de compilación: aquí se instala el .deb y se abre de verdad.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: lectorMD-linux
+          path: paquetes
+      - name: Instalar el .deb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./paquetes/*.deb xvfb xauth x11-apps x11-utils libgl1-mesa-dri
+          lectormd --version
+          # La restricción que traen de serie los equipos con Ubuntu 24.04.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - name: El .deb muestra el documento, con el motor web aislado
+        timeout-minutes: 3
+        run: |
+          xvfb-run -a -s "-screen 0 1280x900x24" \
+            python3 packaging/linux/comprobar_ventana.py /usr/bin/lectormd 60 --con-sandbox
+      - name: El AppImage muestra el documento
+        timeout-minutes: 3
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"  # en los runners no hay FUSE
+        run: |
+          chmod +x paquetes/*.AppImage
+          xvfb-run -a -s "-screen 0 1280x900x24" \
+            python3 packaging/linux/comprobar_ventana.py ./paquetes/*.AppImage 90
+      - name: Al desinstalar no queda el perfil de AppArmor
+        run: |
+          test -e /etc/apparmor.d/lectormd
+          sudo apt-get remove -y lectormd
+          test ! -e /etc/apparmor.d/lectormd
+
   publicar:
     name: Publicar en Releases
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [linux, ubuntu-reciente, windows]
     runs-on: ubuntu-latest
     # Solo este trabajo puede escribir en el repositorio.
     permissions:

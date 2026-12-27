@@ -9,7 +9,7 @@ igual en los dos sistemas y el PDF es idéntico a lo que ves en pantalla.
 ## Qué hace
 
 - **Maquetado completo**: tipografía cuidada, resaltado de sintaxis, tablas,
-  citas, listas de tareas e imágenes. Tema claro/oscuro que sigue al sistema.
+  citas, listas de tareas, notas al pie e imágenes. Tema claro/oscuro que sigue al sistema.
 - **Editor integrado**: escribe el Markdown a un lado y mira el resultado al
   otro, al instante y con el desplazamiento sincronizado. Conserva la
   codificación y los saltos de línea del archivo.
@@ -144,6 +144,8 @@ lectormd/
   app.py          ventana Qt, barra de herramientas, exportación, modo terminal
   renderer.py     Markdown → HTML (markdown-it-py + Pygments)
   exportar.py     Markdown → Word (python-docx, ecuaciones OMML)
+  notas.py        notas al pie
+  estilo.py       colores leídos de style.css
   editor.py       editor de Markdown con colores
   archivos.py     leer y guardar respetando la codificación
   iconos.py       iconos de la barra, recoloreados según el tema
@@ -153,15 +155,15 @@ packaging/
   linux/          build.sh, .desktop y copyright del .deb
   windows/        build.ps1 e instalador de Inno Setup
   licencias/      textos de las licencias de terceros
-  iconos/         icono en SVG, PNG e ICO (generar_iconos.py los regenera)
+  iconos/         icono en PNG e ICO (generar_iconos.py los crea desde assets/lectormd.svg)
 tests/            pruebas automáticas (pytest)
 versiones.txt     versiones exactas para compilar y probar
 .github/workflows/build.yml
 ```
 
 Los colores están al principio de `lectormd/assets/style.css`, en
-`body[data-tema="claro"]` y `body[data-tema="oscuro"]`, y se repiten en
-`PALETAS` de `app.py` para la barra de herramientas.
+`body[data-tema="claro"]` y `body[data-tema="oscuro"]`. La barra de
+herramientas y el documento de Word los leen de ahí (`estilo.py`).
 
 ## Seguridad
 

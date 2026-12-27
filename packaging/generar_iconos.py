@@ -1,4 +1,4 @@
-"""Genera los iconos de la app a partir de packaging/iconos/lectormd.svg.
+"""Genera los iconos de la app a partir de lectormd/assets/lectormd.svg.
 
 Salida:
   packaging/iconos/png/lectormd-<N>.png   (Linux: hicolor y AppImage)
@@ -57,7 +57,7 @@ def ico(imagenes: dict[int, bytes]) -> bytes:
 
 def main() -> int:
     QGuiApplication(sys.argv[:1])
-    render = QSvgRenderer(str(RAIZ / "lectormd.svg"))
+    render = QSvgRenderer(str(RAIZ.parents[1] / "lectormd" / "assets" / "lectormd.svg"))
     if not render.isValid():
         print("SVG no válido", file=sys.stderr)
         return 1

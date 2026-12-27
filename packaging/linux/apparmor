@@ -1,0 +1,12 @@
+# Permite a lectorMD usar el aislamiento (sandbox) de Chromium en Ubuntu 24.04
+# y posteriores, que lo bloquean a los programas sin perfil. No restringe nada:
+# es el mismo tipo de perfil que traen Chrome o VS Code.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile lectormd /opt/lectormd/{lectormd,_internal/PySide6/Qt/libexec/QtWebEngineProcess} flags=(unconfined) {
+  userns,
+
+  include if exists <local/lectormd>
+}

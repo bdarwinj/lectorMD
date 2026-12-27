@@ -39,9 +39,10 @@ rm -rf "$BUNDLE/licencias"
 cp -r packaging/licencias "$BUNDLE/licencias"
 
 # El plugin xcb de Qt ≥ 6.5 necesita libxcb-cursor, que muchas distribuciones
-# no traen instalada. Si PyInstaller no la encontró al compilar, se avisa.
+# no traen instalada. Sin ella el paquete no abriría la ventana.
 if ! find "$BUNDLE/_internal" -name 'libxcb-cursor.so.0' | grep -q .; then
-  echo "AVISO: libxcb-cursor.so.0 no quedó incluida; instala libxcb-cursor0 y recompila." >&2
+  echo "ERROR: falta libxcb-cursor.so.0; instala libxcb-cursor0 y recompila." >&2
+  exit 1
 fi
 
 rm -rf "$TRABAJO"
@@ -50,7 +51,7 @@ mkdir -p "$TRABAJO" "$SALIDA" "$HERRAMIENTAS"
 instalar_recursos() {  # $1 = carpeta usr/ de destino
   local usr="$1"
   install -Dm644 packaging/linux/lectormd.desktop "$usr/share/applications/lectormd.desktop"
-  install -Dm644 packaging/iconos/lectormd.svg "$usr/share/icons/hicolor/scalable/apps/lectormd.svg"
+  install -Dm644 lectormd/assets/lectormd.svg "$usr/share/icons/hicolor/scalable/apps/lectormd.svg"
   for t in 16 24 32 48 64 128 256 512; do
     install -Dm644 "packaging/iconos/png/lectormd-$t.png" \
       "$usr/share/icons/hicolor/${t}x${t}/apps/lectormd.png"
@@ -66,6 +67,7 @@ instalar_recursos "$DEB/usr"
 install -Dm644 packaging/linux/copyright "$DEB/usr/share/doc/lectormd/copyright"
 install -Dm644 packaging/TERCEROS.md "$DEB/usr/share/doc/lectormd/TERCEROS.md"
 cp -r packaging/licencias "$DEB/usr/share/doc/lectormd/licencias"
+install -Dm644 packaging/linux/apparmor "$DEB/usr/share/lectormd/apparmor"
 
 # Bibliotecas del sistema que el ejecutable usa pero no incluye (calculadas
 # con ldd sobre la compilación). Las básicas de cualquier escritorio (glibc,
@@ -79,20 +81,41 @@ Architecture: $ARCH_DEB
 Maintainer: $MANTENEDOR
 Installed-Size: $(du -sk "$DEB" | cut -f1)
 Depends: libstdc++6, libgcc-s1, libnss3, libxkbcommon-x11-0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xkb1, libxkbfile1, libgbm1, libegl1, libfontconfig1, libfreetype6, libexpat1, libglib2.0-0t64 | libglib2.0-0, libdbus-1-3, libxcomposite1, libxdamage1, libxrandr2, libxtst6, libasound2t64 | libasound2
-Description: Visor de Markdown con exportación a PDF y Word
+Description: Visor y editor de Markdown con exportación a PDF y Word
  Muestra archivos Markdown maquetados, con índice navegable, resaltado de
- código, diagramas Mermaid y fórmulas LaTeX, y los exporta a PDF o a
+ código, diagramas Mermaid, fórmulas LaTeX y notas al pie, y los exporta a PDF o a
  documentos de Word (.docx) con ecuaciones editables.
 EOF
 
 cat > "$DEB/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
+# Las versiones de AppArmor sin abi/4.0 no entienden el perfil ni lo necesitan.
+if [ "$1" = configure ] && [ -e /etc/apparmor.d/abi/4.0 ]; then
+  install -m644 /usr/share/lectormd/apparmor /etc/apparmor.d/lectormd
+  if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null; then
+    apparmor_parser -r -T -W /etc/apparmor.d/lectormd || true
+  fi
+fi
 command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
 exit 0
 EOF
-cp "$DEB/DEBIAN/postinst" "$DEB/DEBIAN/postrm"
+cat > "$DEB/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+  if [ -e /etc/apparmor.d/lectormd ]; then
+    if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null; then
+      apparmor_parser -R /etc/apparmor.d/lectormd || true
+    fi
+    rm -f /etc/apparmor.d/lectormd
+  fi
+fi
+command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+exit 0
+EOF
 chmod 755 "$DEB/DEBIAN/postinst" "$DEB/DEBIAN/postrm"
 
 # La umask de quien compila (a menudo 002) no debe acabar en el sistema:

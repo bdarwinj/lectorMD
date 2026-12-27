@@ -1,0 +1,30 @@
+# Permite instalarlo con pip desde el código: pip install .
+# Los ejecutables no usan este archivo (ver packaging/).
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lectormd"
+description = "Visor y editor de Markdown con exportación a PDF y Word"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dynamic = ["version", "dependencies"]
+
+[project.urls]
+Homepage = "https://github.com/bdarwinj/lectorMD"
+
+[project.scripts]
+lectormd = "lectormd.app:main"
+
+[tool.setuptools]
+packages = ["lectormd"]
+
+[tool.setuptools.package-data]
+lectormd = ["assets/**"]
+
+[tool.setuptools.dynamic]
+version = { attr = "lectormd.__version__" }
+dependencies = { file = ["requirements.txt"] }

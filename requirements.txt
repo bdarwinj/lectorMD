@@ -1,5 +1,5 @@
 # Dependencias de ejecución
-PySide6>=6.8,<6.12
+PySide6>=6.8,<6.13
 markdown-it-py>=3.0,<4
 Pygments>=2.17
 PyYAML>=6.0
