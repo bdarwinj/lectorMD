@@ -6,12 +6,12 @@ tarea. Vocabulario de estado: `VERIFICADO`, `SIN VERIFICAR`, `DEFECTUOSO`,
 
 ## Estado actual
 
-- Versión publicada: **2.1.1** (etiqueta `v2.1.1` sobre `d8fbe31`, release en GitHub
-  del 2026-12-23 con .deb, AppImage, instalador y portable de Windows, y sumas
-  SHA-256). Anteriores: 2.1.0 (`8d5c829`, se abre
-  en blanco en Linux recientes, D48), 2.0.2 (`049c927`), 2.0.1 (`efbce12`) y 2.0.0 (`ef7bd26`);
+- Versión publicada: **2.2.0** (etiqueta `v2.2.0` sobre `06e0dbb`, release en GitHub
+  del 2026-12-27 con .deb, AppImage, instalador y portable de Windows, y sumas
+  SHA-256). Anteriores: 2.1.1 (`d8fbe31`), 2.1.0 (`8d5c829`, se abre en blanco en
+  Linux recientes, D48), 2.0.2 (`049c927`), 2.0.1 (`efbce12`) y 2.0.0 (`ef7bd26`);
   las dos últimas no abren en Linux recientes (D12).
-- CI: ejecución 51376129100 (`v2.1.1`) con éxito el 2026-12-23.
+- CI: ejecución 52153661294 (`v2.2.0`) con éxito el 2026-12-27.
 
 ## Defectos y mejoras conocidos
 
@@ -218,3 +218,12 @@ en Linux sin ventana salvo D44–D47 (por lectura).
   arreglos de `app.py` y `exportar.py` van en un commit porque comparten líneas.
 - Pendientes: D11, que solo puede cerrar el autor en GitHub. Sin publicar:
   `__version__` sigue en 2.1.1.
+
+### 2026-12-27 — Versión 2.2.0
+
+- `06e0dbb`: `__version__` 2.2.0 y comandos del README. Publicada a petición del
+  autor. CI 52153661294 con éxito: pruebas, Linux, Ubuntu 24.04, Windows y
+  Publicar; release con los 4 paquetes y `SHA256SUMS.txt`.
+- Estado: publicación `VERIFICADO`. `SIN VERIFICAR`: el .deb publicado en el
+  equipo del autor, las notas y fórmulas en Microsoft Word, y la ventana en Windows.
+- Desvíos: ninguno.
