@@ -292,7 +292,7 @@
     el.textContent = texto;
     el.className = "visible " + tipo;
     clearTimeout(temporizador);
-    temporizador = setTimeout(() => (el.className = ""), tipo === "error" ? 5000 : 2600);
+    temporizador = setTimeout(() => (el.className = ""), tipo === "ok" ? 2600 : 5000);
   }
 
   /* ------------------------------------------------- tablas en papel

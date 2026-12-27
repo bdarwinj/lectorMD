@@ -10,6 +10,7 @@ Qué se traduce y cómo:
   - Código con los colores de Pygments.
   - Tablas con cabecera y alineación por columna.
   - Citas y avisos [!NOTE] con borde lateral de color.
+  - Notas al pie nativas de Word.
   - Fórmulas como ecuaciones nativas de Word (editables), vía MathML → OMML.
   - Diagramas Mermaid como imagen PNG que genera el propio visor.
   - Imágenes locales y remotas.
@@ -29,23 +30,26 @@ from urllib.parse import unquote, urlparse
 import latex2mathml.converter
 import mathml2omml
 from docx import Document
+from docx.blkcntnr import BlockItemContainer
+from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.image.image import Image as ImagenDocx
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.opc.packuri import PackURI
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
+from docx.parts.story import StoryPart
 from docx.shared import Cm, Emu, Pt, RGBColor
 from pygments.lexers import get_lexer_by_name
 from pygments.styles import get_style_by_name
 from pygments.util import ClassNotFound
 
-from . import renderer
+from . import estilo, renderer
 
 # ------------------------------------------------------------------ paleta
-ACENTO = RGBColor(0x4A, 0x56, 0xC8)
-TEXTO = RGBColor(0x1D, 0x21, 0x26)
-SUAVE = RGBColor(0x5C, 0x65, 0x70)
+ACENTO, TEXTO, SUAVE = (RGBColor.from_string(estilo.PALETAS["claro"][c][1:].upper())
+                        for c in ("acento", "texto", "suave"))
 FONDO_CODIGO = "F6F7F9"
 FONDO_CODIGO_LINEA = "EEF0F3"
 BORDE = "D8DCE2"
@@ -56,14 +60,6 @@ FUENTE = "Calibri"
 # Mac; Liberation Mono viene con LibreOffice en Linux.
 FUENTE_MONO = "Consolas" if sys.platform in ("win32", "darwin") else "Liberation Mono"
 PANOSE_MONO = {"Consolas": "020B0609020204030204", "Liberation Mono": "02070309020205020404"}
-
-AVISOS = {
-    "note": ("Nota", "3B82F6"),
-    "tip": ("Consejo", "10B981"),
-    "important": ("Importante", "8B5CF6"),
-    "warning": ("Atención", "F59E0B"),
-    "caution": ("Cuidado", "EF4444"),
-}
 
 # A4 con márgenes de 2,2 cm: ancho útil para imágenes y diagramas.
 MARGEN = Cm(2.2)
@@ -388,6 +384,38 @@ def _ancho_html(attrs: dict) -> int | None:
     return int(m.group(1)) or None if m else None
 
 
+# ------------------------------------------------------------ notas al pie
+_TIPO_NOTAS = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"
+_REL_NOTAS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"
+
+
+class _ContenedorNota(BlockItemContainer):
+    """Donde se escribe una nota; se comporta como el documento o una celda.
+
+    python-docx no conoce <w:footnote>: se construye dentro de un pie de
+    página suelto, que admite lo mismo, y luego se pasa el contenido.
+    """
+
+    def __init__(self, parte):
+        super().__init__(OxmlElement("w:ftr"), parte)
+
+    def add_table(self, rows: int, cols: int):
+        return super().add_table(rows, cols, ANCHO_UTIL)
+
+
+def _parte_notas(doc) -> StoryPart:
+    """Añade word/footnotes.xml con las dos notas separadoras obligatorias."""
+    separadoras = "".join(
+        f'<w:footnote w:type="{tipo}" w:id="{n}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/>'
+        f"</w:pPr><w:r><w:{marca}/></w:r></w:p></w:footnote>"
+        for tipo, n, marca in (("separator", -1, "separator"),
+                               ("continuationSeparator", 0, "continuationSeparator")))
+    raiz = parse_xml(f'<w:footnotes {nsdecls("w", "r")}>{separadoras}</w:footnotes>')
+    parte = StoryPart(PackURI("/word/footnotes.xml"), _TIPO_NOTAS, raiz, doc.part.package)
+    doc.part.relate_to(parte, _REL_NOTAS)
+    return parte
+
+
 # --------------------------------------------------------------- exportador
 class ExportadorWord:
     """Construye un .docx a partir de un documento ya analizado."""
@@ -408,6 +436,9 @@ class ExportadorWord:
         self.listas: list[dict] = []
         self.citas: list[str | None] = []   # None = cita normal, "aviso" = caja
         self.primer_parrafo_item = False
+        self.formulas_fallidas = 0          # las que quedaron como texto
+        self.notas_citadas: dict[int, int | None] = {}   # número → nota desde la que se cita
+        self.nota_actual: int | None = None
         self.estilo_pygments = get_style_by_name(renderer.ESTILO_CLARO)
         self._preparar()
 
@@ -460,6 +491,14 @@ class ExportadorWord:
             if tabla_fuentes.blob.count(b"</w:fonts>") == 1:
                 tabla_fuentes._blob = tabla_fuentes.blob.replace(b"</w:fonts>", entrada + b"</w:fonts>")
 
+        texto_nota = self.doc.styles.add_style("footnote text", WD_STYLE_TYPE.PARAGRAPH, builtin=True)
+        texto_nota.base_style = normal
+        texto_nota.font.size = Pt(9)
+        texto_nota.paragraph_format.space_after = Pt(2)
+        texto_nota.paragraph_format.line_spacing = 1.0
+        ref_nota = self.doc.styles.add_style("footnote reference", WD_STYLE_TYPE.CHARACTER, builtin=True)
+        ref_nota.font.superscript = True
+
         for nombre in ("Quote", "List Bullet", "List Number", "List Bullet 2",
                        "List Number 2", "List Bullet 3", "List Number 3"):
             if nombre in [s.name for s in self.doc.styles]:
@@ -470,6 +509,8 @@ class ExportadorWord:
         return self.contenedores[-1]
 
     def _agregar_parrafo(self, texto: str = "", style=None):
+        if style is None and self.nota_actual is not None:
+            style = "footnote text"
         p = self._c().add_paragraph(texto, style)
         self.ultimo_parrafo = p
         return p
@@ -529,7 +570,13 @@ class ExportadorWord:
         if self.listas:
             lista = self.listas[-1]
             nivel = len(self.listas) - 1
-            if lista["tareas"]:
+            if self.nota_actual is not None and not lista["tareas"]:
+                # LibreOffice no pinta las viñetas de Word dentro de una nota.
+                p = self._agregar_parrafo()
+                p.paragraph_format.left_indent = Cm(0.5 + 0.5 * nivel)
+                if self.primer_parrafo_item:
+                    p.add_run("•  " if lista["tipo"] == "bullet" else f'{lista["numero"]}.  ')
+            elif lista["tareas"]:
                 p = self._agregar_parrafo()
                 p.paragraph_format.left_indent = Cm(0.6 + 0.9 * nivel)
                 p.paragraph_format.space_after = Pt(2)
@@ -646,6 +693,78 @@ class ExportadorWord:
                 self._formula_en_linea(p, destino, h.content, h.meta.get("display", False))
             elif t == "html_inline":
                 self._html_en_linea(p, destino, h.content, fmt)
+            elif t == "nota_ref":
+                self._llamada_nota(p, h.meta["numero"])
+
+    # ------------------------------------------------------- notas al pie
+    def _llamada_nota(self, p, numero: int) -> None:
+        """Pone la llamada; el contenido de la nota se escribe al final."""
+        nueva = numero not in self.notas_citadas
+        if nueva:
+            self.notas_citadas[numero] = self.nota_actual
+        if self.nota_actual is not None:
+            # Word no admite llamadas dentro de una nota: solo va el número.
+            p.add_run(str(numero)).font.superscript = True
+            return
+        marca = f"_nota_{numero}"
+        if nueva:
+            r = p.add_run(style="footnote reference")
+            r._r.append(_elemento("w:footnoteReference", id=numero))
+            # Los id de marcador no pueden repetirse: van tras los de las secciones.
+            ident = len(self.marcadores) + numero
+            r._r.addprevious(_elemento("w:bookmarkStart", id=ident, name=marca))
+            r._r.addnext(_elemento("w:bookmarkEnd", id=ident))
+        else:
+            # Repetir la llamada crearía otra nota: se remite a la primera con
+            # un campo, que Word actualiza si cambia la numeración.
+            campo = _elemento("w:fldSimple", instr=f" NOTEREF {marca} \\h ")
+            r = p.add_run(str(numero), style="footnote reference")
+            r._r.addprevious(campo)
+            campo.append(r._r)
+
+    def _escribir_notas(self, tokens) -> None:
+        """Pasa a notas de Word lo que hay entre notas_open y notas_close."""
+        parte = _parte_notas(self.doc)
+        contenedores: dict[int, _ContenedorNota] = {}
+        propias: list[int] = []
+        i = 1
+        while tokens[i].type == "nota_open":
+            numero = tokens[i].meta["numero"]
+            fin = next(j for j in range(i, len(tokens)) if tokens[j].type == "nota_close")
+            origen = self.notas_citadas.get(numero)
+            if origen is None:
+                contenedores[numero] = _ContenedorNota(parte)
+                propias.append(numero)
+            else:
+                # Solo se cita desde otra nota: se escribe a continuación de ella.
+                contenedores[numero] = contenedores[origen]
+            c = contenedores[numero]
+            self.contenedores, self.nota_actual, self.ultimo_parrafo = [c], numero, None
+            antes = len(c._element)
+            self._recorrer(tokens[i + 1:fin])
+            if antes == len(c._element) or c._element[antes].tag != qn("w:p"):
+                # La marca necesita un párrafo: la nota está vacía o empieza por una caja.
+                c._element.insert(antes, self._agregar_parrafo()._p)
+            marca = OxmlElement("w:r")
+            if origen is None:
+                rpr = OxmlElement("w:rPr")
+                rpr.append(_elemento("w:rStyle", val=self.doc.styles["footnote reference"].style_id))
+                marca.append(rpr)
+                marca.append(OxmlElement("w:footnoteRef"))
+            else:
+                marca.append(OxmlElement("w:t"))
+                marca[0].text = f"{numero}."
+            espacio = parse_xml(f'<w:r {nsdecls("w")}><w:t xml:space="preserve"> </w:t></w:r>')
+            primero = c._element[antes]
+            donde = 1 if primero.find(qn("w:pPr")) is not None else 0
+            primero.insert(donde, marca)
+            primero.insert(donde + 1, espacio)
+            i = fin + 1
+        self.contenedores, self.nota_actual = [self.doc], None
+        for numero in propias:
+            nota = _elemento("w:footnote", id=numero)
+            nota.extend(list(contenedores[numero]._element))
+            parte.element.append(nota)
 
     def _html_en_linea(self, p, destino, html: str, fmt: dict) -> None:
         etiqueta = html.strip().lower()
@@ -675,6 +794,7 @@ class ExportadorWord:
     def _formula_en_linea(self, p, destino, latex: str, display: bool) -> None:
         el = _omml(latex, bloque=False)
         if el is None:
+            self.formulas_fallidas += 1
             r = self._run(p, destino, latex, {"i": True})
             r.font.name = "Cambria Math"
             return
@@ -735,7 +855,13 @@ class ExportadorWord:
             escribir(codigo, color="24292F")
         else:
             for tipo, valor in lexer.get_tokens(codigo):
-                estilo = self.estilo_pygments.style_for_token(tipo)
+                # Algunos lenguajes usan tipos que el tema no conoce: vale el general.
+                estilo = {}
+                while tipo is not None and not estilo:
+                    try:
+                        estilo = self.estilo_pygments.style_for_token(tipo)
+                    except KeyError:
+                        tipo = tipo.parent
                 escribir(valor, estilo.get("color") or "24292F", estilo.get("bold"), estilo.get("italic"))
 
             # Pygments añade un salto final; si quedó un <w:br/> colgando se quita.
@@ -780,6 +906,7 @@ class ExportadorWord:
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         el = _omml(latex, bloque=True)
         if el is None:
+            self.formulas_fallidas += 1
             r = p.add_run(_limpiar(latex))
             r.font.name = "Cambria Math"
             r.italic = True
@@ -851,8 +978,9 @@ class ExportadorWord:
         if i + 2 < len(tokens) and tokens[i + 1].type == "paragraph_open":
             inline = tokens[i + 2]
             m = re.match(r"^\s*\[!(\w+)\]\s*", inline.content)
-            if m and m.group(1).lower() in AVISOS:
-                etiqueta, color = AVISOS[m.group(1).lower()]
+            if m and m.group(1).lower() in renderer.AVISOS:
+                etiqueta, clase = renderer.AVISOS[m.group(1).lower()]
+                color = estilo.AVISOS[clase][1:].upper()
                 self._quitar_marca_aviso(inline)
                 celda = self._caja("F8F9FB", {"left": (color, 24)})
                 p = celda.paragraphs[0]
@@ -892,7 +1020,13 @@ class ExportadorWord:
         props.author = _limpiar(a.meta.get("autor") or a.meta.get("author") or "")[:255]
         props.comments = "Exportado con lectorMD"
 
-        tokens = a.tokens
+        corte = next((n for n, t in enumerate(a.tokens) if t.type == "notas_open"), len(a.tokens))
+        self._recorrer(a.tokens[:corte])
+        if corte < len(a.tokens):
+            self._escribir_notas(a.tokens[corte:])
+        return self.doc
+
+    def _recorrer(self, tokens) -> None:
         i = 0
         while i < len(tokens):
             t = tokens[i]
@@ -918,8 +1052,9 @@ class ExportadorWord:
                     "tipo": "bullet" if tipo.startswith("bullet") else "ordered",
                     "tareas": "lista-tareas" in clases,
                     "num_id": None,
+                    "numero": int(t.attrGet("start") or 1) - 1,
                 }
-                if lista["tipo"] == "ordered":
+                if lista["tipo"] == "ordered" and self.nota_actual is None:
                     lista["num_id"] = self._numeracion_nueva(
                         self._estilo_lista("ordered", len(self.listas)), int(t.attrGet("start") or 1))
                 self.listas.append(lista)
@@ -931,6 +1066,7 @@ class ExportadorWord:
                         self.ultimo_parrafo.paragraph_format.space_after = Pt(8)
             elif tipo == "list_item_open":
                 self.primer_parrafo_item = True
+                self.listas[-1]["numero"] += 1
             elif tipo == "blockquote_open":
                 self._abrir_cita(tokens, i)
             elif tipo == "blockquote_close":
@@ -954,17 +1090,18 @@ class ExportadorWord:
                 self._html_bloque(t.content)
             i += 1
 
-        return self.doc
-
 
 def exportar_docx(texto_md: str, destino: Path, carpeta: Path,
-                  diagramas: list[dict | None] | None = None, remotas: bool = True) -> None:
+                  diagramas: list[dict | None] | None = None, remotas: bool = True) -> int:
     """Punto de entrada: Markdown → archivo .docx.
 
-    Con remotas=False no se descargan las imágenes de internet.
+    Con remotas=False no se descargan las imágenes de internet. Devuelve
+    cuántas fórmulas no se pudieron convertir y quedaron como texto.
     """
     analisis = renderer.analizar(texto_md)
     memoria = io.BytesIO()
-    ExportadorWord(analisis, carpeta, diagramas, remotas).construir().save(memoria)
+    exportador = ExportadorWord(analisis, carpeta, diagramas, remotas)
+    exportador.construir().save(memoria)
     # Se escribe al final y de una vez: si algo falla, no queda un .docx roto.
     Path(destino).write_bytes(memoria.getvalue())
+    return exportador.formulas_fallidas

@@ -310,6 +310,21 @@ body[data-indice="cerrado"] #_ui_cabecera { width: 100%; }
 .contenido .aviso-caution .aviso-titulo { color: #ef4444; }
 .contenido .aviso-caution .aviso-titulo::before { content: "\2B24"; }
 
+/* Notas al pie. */
+.contenido .nota-ref { font-size: 0.72em; line-height: 0; }
+.contenido .nota-ref a { padding: 0 0.15em; text-decoration: none; font-weight: 600; }
+.contenido .notas {
+  margin-top: 3rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--borde);
+  color: var(--texto-suave);
+  font-size: 0.88em;
+}
+.contenido .notas li { scroll-margin-top: 2rem; }
+.contenido .notas li:target { background: var(--acento-suave); border-radius: var(--radio-s); }
+.contenido .notas li > p:nth-last-child(2) { display: inline; }
+.contenido .nota-volver { margin-left: 0.4em; text-decoration: none; }
+
 /* Teclas. */
 .contenido kbd {
   font-family: var(--fuente-mono);
@@ -382,9 +397,7 @@ body[data-indice="cerrado"] #_ui_cabecera { width: 100%; }
 .bloque-codigo .copiar.listo { color: #10b981; border-color: transparent; }
 .bloque-codigo pre {
   margin: 0;
-  padding: 1em 1.15em;
   overflow-x: auto;
-  background: transparent;
 }
 .bloque-codigo code,
 .bloque-codigo pre {
@@ -396,6 +409,7 @@ body[data-indice="cerrado"] #_ui_cabecera { width: 100%; }
   padding: 0;
   white-space: pre;
 }
+.bloque-codigo pre { padding: 1em 1.15em; }
 
 /* -------------------------------------------------------------- tablas */
 .caja-tabla {

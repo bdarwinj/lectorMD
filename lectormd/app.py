@@ -22,18 +22,37 @@ from urllib.parse import unquote
 from lectormd import NOMBRE, __version__
 
 
+def _sandbox_disponible() -> bool:
+    """Prueba en un proceso aparte lo mismo que hará Chromium al arrancar.
+
+    No basta con crear el espacio de usuario: con la restricción de Ubuntu se
+    crea, pero sin permisos para usarlo.
+    """
+    try:
+        if Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns").read_text().strip() != "1":
+            return True
+        hijo = os.fork()
+    except OSError:
+        return True  # sin esa restricción: Chromium decide
+    if hijo == 0:
+        try:
+            os.unshare(os.CLONE_NEWUSER)
+            os.unshare(os.CLONE_NEWPID | os.CLONE_NEWNET)
+        except BaseException:  # noqa: BLE001 — el hijo debe acabar aquí pase lo que pase
+            os._exit(1)
+        os._exit(0)
+    return os.waitpid(hijo, 0)[1] == 0
+
+
 def _preparar_entorno() -> None:
     """Ajustes que deben hacerse antes de arrancar Qt WebEngine."""
-    # Ubuntu 24.04+ restringe los "user namespaces" sin privilegios mediante
-    # AppArmor, y el sandbox de Chromium depende de ellos: sin este ajuste el
-    # motor web no arranca. El contenido es local y una CSP estricta impide
-    # ejecutar scripts del documento, así que el riesgo es acotado.
-    try:
-        restr = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
-        if restr.read_text().strip() == "1":
-            os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
-    except OSError:
-        pass
+    # El sandbox de Chromium necesita "user namespaces". Ubuntu 24.04+ los
+    # restringe con AppArmor: el .deb instala un perfil que los permite, pero el
+    # AppImage o el código fuente no lo tienen, y entonces el motor web no
+    # arrancaría. Solo en ese caso se desactiva. El contenido es local y una CSP
+    # estricta impide ejecutar scripts del documento: el riesgo es acotado.
+    if sys.platform == "linux" and not _sandbox_disponible():
+        os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 
 _preparar_entorno()
@@ -70,6 +89,7 @@ from PySide6.QtWebEngineCore import (  # noqa: E402
     QWebEnginePage,
     QWebEngineProfile,
     QWebEngineSettings,
+    QWebEngineUrlRequestInfo,
     QWebEngineUrlRequestInterceptor,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
@@ -92,6 +112,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 from lectormd import archivos, exportar, renderer, rutas  # noqa: E402
 from lectormd.editor import Editor  # noqa: E402
+from lectormd.estilo import PALETAS  # noqa: E402
 from lectormd.iconos import icono  # noqa: E402
 
 EXTENSIONES = (".md", ".markdown", ".mdown", ".mkd", ".mkdn")
@@ -102,21 +123,6 @@ ABRIR_DIRECTO = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".txt
                  ".pptx", ".odt", ".ods", ".odp", ".mp3", ".mp4", ".webm", ".ogg", ".wav"}
 MAX_RECIENTES = 10
 DEPURAR = bool(os.environ.get("LECTORMD_DEBUG"))
-
-# Los mismos colores que las variables de style.css, para que la barra de
-# herramientas y el documento se vean como una sola pieza.
-PALETAS = {
-    "claro": {
-        "fondo": "#fbfaf8", "alt": "#ffffff", "sutil": "#f2f1ee", "texto": "#1d2126",
-        "suave": "#5c6570", "tenue": "#8a929c", "borde": "#e2e0db",
-        "acento": "#4a56c8", "acento_suave": "#eceefb",
-    },
-    "oscuro": {
-        "fondo": "#15171c", "alt": "#1b1e25", "sutil": "#212530", "texto": "#e6e8ec",
-        "suave": "#a4adba", "tenue": "#737d8b", "borde": "#2a2f39",
-        "acento": "#8e9bf5", "acento_suave": "#232842",
-    },
-}
 
 QSS = """
 QMainWindow, QWidget#raiz {{ background: {fondo}; }}
@@ -222,7 +228,15 @@ def _permisos_normales(ruta: Path) -> None:
 # --------------------------------------------------------------------------
 
 class Filtro(QWebEngineUrlRequestInterceptor):
-    """Impide peticiones a la red que el usuario no quiere hacer."""
+    """Impide peticiones a la red que el usuario no quiere hacer.
+
+    Y solo deja cargar los scripts del programa: la CSP admite cualquier
+    script local, porque no sabe distinguir carpetas en direcciones file:.
+    """
+
+    _TIPO = QWebEngineUrlRequestInfo.ResourceType
+    SCRIPTS = {_TIPO.ResourceTypeScript, _TIPO.ResourceTypeWorker, _TIPO.ResourceTypeSharedWorker,
+               _TIPO.ResourceTypeServiceWorker}
 
     def __init__(self, padre=None):
         super().__init__(padre)
@@ -230,7 +244,10 @@ class Filtro(QWebEngineUrlRequestInterceptor):
 
     def interceptRequest(self, info):  # noqa: N802
         url = info.requestUrl()
-        if url.isLocalFile():
+        if info.resourceType() in self.SCRIPTS:
+            ruta = Path(os.path.normpath(url.toLocalFile())) if url.isLocalFile() and not url.host() else None
+            info.block(ruta is None or not ruta.is_relative_to(rutas.assets()))
+        elif url.isLocalFile():
             info.block(bool(url.host()))
         elif url.scheme() in ("http", "https"):
             info.block(not self.remotas)
@@ -341,7 +358,7 @@ class Visor(QWebEngineView):
 class _Senales(QObject):
     """Puente para avisar al hilo de la interfaz desde un hilo de trabajo."""
 
-    docx_listo = Signal(str, str)  # ruta, error ("" si fue bien)
+    docx_listo = Signal(str, str, int)  # ruta, error ("" si fue bien), fórmulas sin convertir
 
 
 # --------------------------------------------------------------------------
@@ -1196,23 +1213,29 @@ class Ventana(QMainWindow):
         # python-docx puede tardar (imágenes remotas): fuera del hilo de la UI.
         def trabajo():
             try:
-                exportar.exportar_docx(texto, destino, carpeta, diagramas, remotas)
-                self.senales.docx_listo.emit(str(destino), "")
+                fallidas = exportar.exportar_docx(texto, destino, carpeta, diagramas, remotas)
+                self.senales.docx_listo.emit(str(destino), "", fallidas)
             except Exception as e:  # noqa: BLE001 — se informa al usuario
-                self.senales.docx_listo.emit(str(destino), f"{type(e).__name__}: {e}")
+                self.senales.docx_listo.emit(str(destino), f"{type(e).__name__}: {e}", 0)
 
         threading.Thread(target=trabajo, daemon=True).start()
 
-    def _docx_listo(self, ruta: str, error: str) -> None:
+    def _docx_listo(self, ruta: str, error: str, fallidas: int) -> None:
         self._set_ocupado(False)
+        aviso = ""
+        if fallidas:
+            aviso = "1 fórmula quedó como texto" if fallidas == 1 else f"{fallidas} fórmulas quedaron como texto"
         if self.tras_exportar:
+            if aviso and not error:
+                print(f"! {aviso}: Word no admite esa notación", file=sys.stderr, flush=True)
             self.tras_exportar(not error, error or ruta)
             return
         if error:
             self._avisar("No se pudo exportar a Word", "error")
             QMessageBox.warning(self, "Error al exportar", error)
         else:
-            self._avisar(f"Word guardado · {Path(ruta).name}")
+            self._avisar(f"Word guardado · {Path(ruta).name}" + (f" · {aviso}" if aviso else ""),
+                         "aviso" if aviso else "ok")
 
     # -------------------------------------------------------------- varios
     def _acerca(self) -> None:

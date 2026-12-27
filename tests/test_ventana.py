@@ -192,3 +192,37 @@ def tecla(w, t, mod=Qt.KeyboardModifier.NoModifier, texto=""):
 def test_el_documento_queda_visible_tras_arrancar(banco):
     banco.abrir("# Hola\n\ntexto")
     assert banco.js("document.body.classList.contains('arrancando')") is False
+
+
+def test_notas_al_pie_en_la_ventana(banco):
+    banco.abrir("# D\n\nuno[^1]\n\n" + "texto\n\n" * 80 + "[^1]: la nota")
+    banco.js("document.querySelector('.nota-ref a').click()")
+    banco.hasta(lambda: banco.js("window.scrollY") > 200)
+    assert banco.js("getComputedStyle(document.querySelector('.nota-volver'), '::before').content") == '"↩"'
+    banco.js("document.querySelector('.nota-volver').click()")
+    banco.hasta(lambda: banco.js("window.scrollY") < 200)
+    assert not banco.abiertos
+
+
+def test_solo_se_cargan_los_scripts_del_programa(banco):
+    ajeno = banco.carpeta / "ajeno.js"
+    ajeno.write_text("window.__ajeno = true")
+    banco.abrir("hola")
+    banco.js("window.__fin = 0; for (const u of " + repr([ajeno.as_uri(), "app.js"]) + ") { const s = "
+             "document.createElement('script'); s.src = u; s.onload = s.onerror = () => window.__fin++; "
+             "document.head.append(s); } 1")
+    banco.hasta(lambda: banco.js("window.__fin") == 2)
+    assert banco.js("window.__ajeno === undefined") is True
+
+
+def test_avisa_de_formulas_sin_convertir(banco, monkeypatch):
+    monkeypatch.setattr(A.exportar, "_omml", lambda *a, **k: None)
+    banco.abrir("$x$ y\n\n$$y$$")
+    banco.exportar(".docx")
+    assert "2 fórmulas quedaron como texto" in banco.js("document.querySelector('#_ui_flotante').textContent")
+
+
+def test_el_codigo_no_queda_pegado_al_borde(banco):
+    banco.abrir("```python\nx = 1\n```\n\n```\ny\n```")
+    assert banco.js("[...document.querySelectorAll('.bloque-codigo pre')]"
+                    ".every(e => parseFloat(getComputedStyle(e).paddingLeft) > 10)") is True

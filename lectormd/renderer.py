@@ -1,7 +1,7 @@
 """Conversión de Markdown a HTML para lectorMD.
 
-Usa markdown-it-py (CommonMark + tablas + tachado) y le añade tres cosas que
-no trae de fábrica: fórmulas con $...$, bloques ```mermaid y listas de tareas.
+Usa markdown-it-py (CommonMark + tablas + tachado) y le añade lo que no trae de
+fábrica: fórmulas con $...$, bloques ```mermaid, listas de tareas y notas al pie.
 El resaltado de código lo pone Pygments.
 """
 
@@ -20,6 +20,8 @@ from pygments import highlight as pyg_highlight
 from pygments.formatters import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
+
+from . import notas
 
 # Temas de Pygments para cada modo. Se emiten los dos y el CSS elige.
 ESTILO_CLARO = "friendly"
@@ -362,6 +364,7 @@ def _crear_parser() -> MarkdownIt:
         _math_block,
         {"alt": ["paragraph", "reference", "blockquote", "list"]},
     )
+    notas.instalar(md)
     md.core.ruler.push("urls", _enlazar_urls)
     md.core.ruler.push("tareas", _marcar_tareas)
 
@@ -471,6 +474,10 @@ def _sacar_titulo(titulo: str, tokens, indice: list[dict]) -> tuple[str, list[di
     """
     pos = next((i for i, tok in enumerate(tokens) if tok.type == "heading_open"), None)
     if pos is None or tokens[pos].tag != "h1" or tokens[pos].level:
+        return titulo, indice, ""
+
+    # Con una nota al pie se deja donde está: la cabecera es solo texto.
+    if any(h.type == "nota_ref" for h in tokens[pos + 1].children or []):
         return titulo, indice, ""
 
     texto = texto_plano(tokens[pos + 1])

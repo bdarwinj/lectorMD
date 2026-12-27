@@ -76,3 +76,12 @@ def test_tabla_larga_es_rapida(word):
 def test_remotas_desactivadas(word, monkeypatch):
     monkeypatch.setattr(E.urllib.request, "urlopen", lambda *a, **k: pytest.fail("hubo descarga"))
     assert textos(word("![foto](https://a.es/x.png)", remotas=False)) == ["[imagen: foto]"]
+
+
+def test_codigo_con_tipos_que_el_tema_no_conoce(word, monkeypatch):
+    class Lexer:
+        def get_tokens(self, codigo):
+            yield E.renderer.get_lexer_by_name("python").get_tokens("x").__next__()[0].Raro.Nuevo, codigo
+
+    monkeypatch.setattr(E, "get_lexer_by_name", lambda *a, **k: Lexer())
+    assert "hola" in word("```x\nhola\n```").tables[0].cell(0, 0).text
